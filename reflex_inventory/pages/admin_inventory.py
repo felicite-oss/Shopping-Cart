@@ -1,0 +1,237 @@
+import reflex as rx
+from ..state import AppState
+from ..components.navbar import navbar
+from ..models import Product
+
+
+def stock_badge(tag: str) -> rx.Component:
+    return rx.match(
+        tag,
+        ("Low Stock", rx.badge("Low Stock", color_scheme="red", variant="soft")),
+        ("Overstock", rx.badge("Overstock", color_scheme="blue", variant="soft")),
+        rx.badge("Normal", color_scheme="green", variant="soft"),
+    )
+
+
+def product_row(product: Product) -> rx.Component:
+    return rx.table.row(
+        rx.table.cell(
+            rx.vstack(
+                rx.text(product.name, weight="bold", size="2"),
+                rx.text(product.description, size="1", color="gray"),
+                spacing="0",
+            )
+        ),
+        rx.table.cell(rx.text(f"${product.price:.2f}", weight="medium")),
+        rx.table.cell(
+            rx.text(
+                product.stock,
+                weight="bold",
+                color=rx.cond(product.stock <= 5, "red", "inherit"),
+            )
+        ),
+        rx.table.cell(
+            rx.select(
+                ["Normal", "Low Stock", "Overstock"],
+                value=product.status_tag,
+                on_change=lambda val: AppState.set_stock_tag(product.id, val),
+                size="1",
+            )
+        ),
+        rx.table.cell(
+            rx.cond(
+                product.is_archived,
+                rx.badge("Archived", color_scheme="gray", variant="surface"),
+                rx.badge("Active", color_scheme="green", variant="soft"),
+            )
+        ),
+        rx.table.cell(
+            rx.hstack(
+                rx.button(
+                    rx.icon("pencil", size=14),
+                    "Edit",
+                    size="1",
+                    variant="soft",
+                    on_click=lambda: AppState.open_edit_modal(product.id),
+                    cursor="pointer",
+                ),
+                rx.button(
+                    rx.cond(product.is_archived, "Restore", "Archive"),
+                    size="1",
+                    color_scheme=rx.cond(product.is_archived, "green", "orange"),
+                    variant="soft",
+                    on_click=lambda: AppState.toggle_archive(product.id),
+                    cursor="pointer",
+                ),
+                rx.button(
+                    rx.icon("trash-2", size=14),
+                    size="1",
+                    color_scheme="red",
+                    variant="ghost",
+                    on_click=lambda: AppState.prompt_delete(product.id, product.name),
+                    cursor="pointer",
+                ),
+                spacing="2",
+            )
+        ),
+        align="center",
+    )
+
+
+def admin_inventory_page() -> rx.Component:
+    return rx.box(
+        navbar("inventory"),
+        rx.vstack(
+            rx.hstack(
+                rx.vstack(
+                    rx.heading("Inventory Management", size="6", weight="bold"),
+                    rx.text("Add, edit, archive, and tag products in real time.", size="2", color="gray"),
+                    spacing="1",
+                ),
+                rx.spacer(),
+                rx.hstack(
+                    rx.button(
+                        rx.icon("refresh-cw", size=15),
+                        "Sync",
+                        on_click=AppState.load_data,
+                        variant="outline",
+                        cursor="pointer",
+                    ),
+                    rx.button(
+                        rx.icon("plus", size=15),
+                        "Add Product",
+                        on_click=lambda: AppState.set_is_add_open(True),
+                        cursor="pointer",
+                    ),
+                    spacing="2",
+                ),
+                width="100%",
+                align="center",
+            ),
+            rx.card(
+                rx.vstack(
+                    rx.hstack(
+                        rx.input(
+                            rx.input.slot(rx.icon("search", size=16)),
+                            placeholder="Search products by name, description, or tag...",
+                            value=AppState.admin_search,
+                            on_change=AppState.set_admin_search,
+                            width="340px",
+                        ),
+                        rx.spacer(),
+                        rx.text(f"Showing {AppState.filtered_admin_products.length()} items", size="2", color="gray"),
+                        width="100%",
+                        align="center",
+                    ),
+                    rx.table.root(
+                        rx.table.header(
+                            rx.table.row(
+                                rx.table.column_header_cell("Product"),
+                                rx.table.column_header_cell("Price"),
+                                rx.table.column_header_cell("Stock"),
+                                rx.table.column_header_cell("Stock Tag"),
+                                rx.table.column_header_cell("Visibility"),
+                                rx.table.column_header_cell("Actions"),
+                            )
+                        ),
+                        rx.table.body(rx.foreach(AppState.filtered_admin_products, product_row)),
+                        width="100%",
+                        variant="surface",
+                    ),
+                    spacing="4",
+                    width="100%",
+                ),
+                padding="1.5em",
+                width="100%",
+            ),
+            # --- Add Product Modal ---
+            rx.dialog.root(
+                rx.dialog.content(
+                    rx.dialog.title("Add New Product"),
+                    rx.form(
+                        rx.vstack(
+                            rx.input(placeholder="Item Name", name="name", required=True, width="100%"),
+                            rx.input(placeholder="Category / Description", name="description", required=True, width="100%"),
+                            rx.hstack(
+                                rx.input(placeholder="Price ($)", name="price", type="number", step="0.01", required=True, width="100%"),
+                                rx.input(placeholder="Stock Qty", name="stock", type="number", required=True, width="100%"),
+                                spacing="3",
+                                width="100%",
+                            ),
+                            rx.hstack(
+                                rx.button("Cancel", type="button", variant="soft", color_scheme="gray", on_click=lambda: AppState.set_is_add_open(False)),
+                                rx.button("Create Product", type="submit"),
+                                spacing="3",
+                                justify="end",
+                                width="100%",
+                            ),
+                            spacing="3",
+                            margin_top="1em",
+                        ),
+                        on_submit=AppState.add_product,
+                        reset_on_submit=True,
+                    ),
+                ),
+                open=AppState.is_add_open,
+                on_open_change=AppState.set_is_add_open,
+            ),
+            # --- Edit Product Modal ---
+            rx.dialog.root(
+                rx.dialog.content(
+                    rx.dialog.title("Edit Product"),
+                    rx.vstack(
+                        rx.input(value=AppState.edit_name, on_change=AppState.set_edit_name, placeholder="Name", width="100%"),
+                        rx.input(value=AppState.edit_description, on_change=AppState.set_edit_description, placeholder="Description", width="100%"),
+                        rx.hstack(
+                            rx.input(value=AppState.edit_price, on_change=AppState.set_edit_price, placeholder="Price", width="100%"),
+                            rx.input(value=AppState.edit_stock, on_change=AppState.set_edit_stock, placeholder="Stock", width="100%"),
+                            spacing="3",
+                            width="100%",
+                        ),
+                        rx.select(["Normal", "Low Stock", "Overstock"], value=AppState.edit_tag, on_change=AppState.set_edit_tag, width="100%"),
+                        rx.hstack(
+                            rx.button("Cancel", variant="soft", color_scheme="gray", on_click=lambda: AppState.set_is_edit_open(False)),
+                            rx.button("Save Changes", on_click=AppState.save_edit),
+                            spacing="3",
+                            justify="end",
+                            width="100%",
+                        ),
+                        spacing="3",
+                        margin_top="1em",
+                    ),
+                ),
+                open=AppState.is_edit_open,
+                on_open_change=AppState.set_is_edit_open,
+            ),
+            # --- Delete Confirmation Alert Dialog ---
+            rx.alert_dialog.root(
+                rx.alert_dialog.content(
+                    rx.alert_dialog.title("Delete Product"),
+                    rx.alert_dialog.description(
+                        f"Are you sure you want to permanently delete '{AppState.delete_target_name}'? This action cannot be undone.",
+                        size="2",
+                    ),
+                    rx.hstack(
+                        rx.alert_dialog.cancel(
+                            rx.button("No, Cancel", variant="soft", color_scheme="gray", cursor="pointer")
+                        ),
+                        rx.alert_dialog.action(
+                            rx.button("Yes, Delete", color_scheme="red", on_click=AppState.confirm_delete, cursor="pointer")
+                        ),
+                        spacing="3",
+                        justify="end",
+                        margin_top="1.2em",
+                    ),
+                ),
+                open=AppState.is_delete_open,
+                on_open_change=AppState.set_is_delete_open,
+            ),
+            max_width="1360px",
+            margin="0 auto",
+            padding="2em",
+            spacing="6",
+            width="100%",
+        ),
+        min_height="100vh",
+        bg="var(--gray-2)",
+    )
