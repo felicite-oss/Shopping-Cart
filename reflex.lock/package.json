@@ -2,8 +2,8 @@
   "name": "reflex",
   "type": "module",
   "scripts": {
-    "dev": "react-router dev --host",
-    "export": "react-router build"
+    "dev": "node ./node_modules/@react-router/dev/bin.cjs dev --host",
+    "export": "node ./node_modules/@react-router/dev/bin.cjs build"
   },
   "dependencies": {
     "@radix-ui/react-form": "0.3.0",
