@@ -7,9 +7,9 @@ from ..models import Product
 def stock_badge(tag: str) -> rx.Component:
     return rx.match(
         tag,
-        ("Low Stock", rx.badge("Low Stock", color_scheme="red", variant="soft")),
-        ("Overstock", rx.badge("Overstock", color_scheme="blue", variant="soft")),
-        rx.badge("Normal", color_scheme="green", variant="soft"),
+        ("Low Stock", rx.badge("LOW", color_scheme="red", variant="solid", size="1", radius="full")),
+        ("Overstock", rx.badge("OVER", color_scheme="blue", variant="solid", size="1", radius="full")),
+        rx.badge("OK", color_scheme="green", variant="solid", size="1", radius="full"),
     )
 
 
@@ -17,17 +17,23 @@ def product_row(product: Product) -> rx.Component:
     return rx.table.row(
         rx.table.cell(
             rx.vstack(
-                rx.text(product.name, weight="bold", size="2"),
-                rx.text(product.description, size="1", color="gray"),
+                rx.hstack(
+                    rx.icon("apple", size=13, color="#a78bfa"),
+                    rx.text(product.name, weight="bold", size="2", color="#fafafa"),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.text(product.description, size="1", color="#71717a"),
                 spacing="0",
             )
         ),
-        rx.table.cell(rx.text(f"${product.price:.2f}", weight="medium")),
+        rx.table.cell(rx.text(f"${product.price:.2f}", weight="bold", color="#fafafa", font_family="'JetBrains Mono', monospace")),
         rx.table.cell(
             rx.text(
                 product.stock,
                 weight="bold",
-                color=rx.cond(product.stock <= 5, "red", "inherit"),
+                color=rx.cond(product.stock <= 5, "#f87171", "#fafafa"),
+                font_family="'JetBrains Mono', monospace",
             )
         ),
         rx.table.cell(
@@ -41,30 +47,31 @@ def product_row(product: Product) -> rx.Component:
         rx.table.cell(
             rx.cond(
                 product.is_archived,
-                rx.badge("Archived", color_scheme="gray", variant="surface"),
-                rx.badge("Active", color_scheme="green", variant="soft"),
+                rx.badge("ARCHIVED", color_scheme="gray", variant="surface", size="1", radius="full"),
+                rx.badge("ACTIVE", color_scheme="violet", variant="solid", size="1", radius="full"),
             )
         ),
         rx.table.cell(
             rx.hstack(
                 rx.button(
-                    rx.icon("pencil", size=14),
-                    "Edit",
+                    rx.icon("pencil", size=13),
                     size="1",
                     variant="soft",
+                    color_scheme="violet",
                     on_click=lambda: AppState.open_edit_modal(product.id),
                     cursor="pointer",
                 ),
                 rx.button(
-                    rx.cond(product.is_archived, "Restore", "Archive"),
+                    rx.cond(product.is_archived, "RESTORE", "ARCHIVE"),
                     size="1",
                     color_scheme=rx.cond(product.is_archived, "green", "orange"),
                     variant="soft",
                     on_click=lambda: AppState.toggle_archive(product.id),
                     cursor="pointer",
+                    weight="bold",
                 ),
                 rx.button(
-                    rx.icon("trash-2", size=14),
+                    rx.icon("trash-2", size=13),
                     size="1",
                     color_scheme="red",
                     variant="ghost",
@@ -82,44 +89,64 @@ def admin_inventory_page() -> rx.Component:
     return rx.box(
         navbar("inventory"),
         rx.vstack(
+            # Header
             rx.hstack(
                 rx.vstack(
-                    rx.heading("Inventory Management", size="6", weight="bold"),
-                    rx.text("Add, edit, archive, and tag products in real time.", size="2", color="gray"),
+                    rx.hstack(
+                        rx.icon("package", size=20, color="#a78bfa"),
+                        rx.heading("FRUIT INVENTORY", size="8", weight="bold", letter_spacing="0.02em", color="#fafafa"),
+                        spacing="2",
+                        align="center",
+                    ),
+                    rx.text("Add, edit, and manage your fruit products.", size="2", color="#a1a1aa"),
                     spacing="1",
                 ),
                 rx.spacer(),
                 rx.hstack(
                     rx.button(
-                        rx.icon("refresh-cw", size=15),
+                        rx.icon("rotate-cw", size=15),
                         "Sync",
                         on_click=AppState.load_data,
                         variant="outline",
+                        color_scheme="violet",
                         cursor="pointer",
+                        border_radius="10px",
                     ),
                     rx.button(
                         rx.icon("plus", size=15),
-                        "Add Product",
+                        "ADD PRODUCT",
                         on_click=lambda: AppState.set_is_add_open(True),
                         cursor="pointer",
+                        bg="linear-gradient(135deg, #8b5cf6, #7c3aed)",
+                        color="white",
+                        weight="bold",
+                        border_radius="10px",
+                        box_shadow="0 0 20px rgba(139, 92, 246, 0.4)",
                     ),
                     spacing="2",
                 ),
                 width="100%",
-                align="center",
+                align="end",
             ),
-            rx.card(
+            # Table panel
+            rx.box(
                 rx.vstack(
                     rx.hstack(
                         rx.input(
                             rx.input.slot(rx.icon("search", size=16)),
-                            placeholder="Search products by name, description, or tag...",
+                            placeholder="Search products by name...",
                             value=AppState.admin_search,
                             on_change=AppState.set_admin_search,
                             width="340px",
                         ),
                         rx.spacer(),
-                        rx.text(f"Showing {AppState.filtered_admin_products.length()} items", size="2", color="gray"),
+                        rx.badge(
+                            f"{AppState.filtered_admin_products.length()} ITEMS",
+                            color_scheme="violet",
+                            variant="solid",
+                            size="2",
+                            radius="full",
+                        ),
                         width="100%",
                         align="center",
                     ),
@@ -129,8 +156,8 @@ def admin_inventory_page() -> rx.Component:
                                 rx.table.column_header_cell("Product"),
                                 rx.table.column_header_cell("Price"),
                                 rx.table.column_header_cell("Stock"),
-                                rx.table.column_header_cell("Stock Tag"),
-                                rx.table.column_header_cell("Visibility"),
+                                rx.table.column_header_cell("Tag"),
+                                rx.table.column_header_cell("Status"),
                                 rx.table.column_header_cell("Actions"),
                             )
                         ),
@@ -142,16 +169,19 @@ def admin_inventory_page() -> rx.Component:
                     width="100%",
                 ),
                 padding="1.5em",
+                bg="rgba(24, 24, 27, 0.7)",
+                border="1px solid rgba(139, 92, 246, 0.25)",
+                border_radius="14px",
                 width="100%",
             ),
-            # --- Add Product Modal ---
+            # Add modal
             rx.dialog.root(
                 rx.dialog.content(
                     rx.dialog.title("Add New Product"),
                     rx.form(
                         rx.vstack(
-                            rx.input(placeholder="Item Name", name="name", required=True, width="100%"),
-                            rx.input(placeholder="Category / Description", name="description", required=True, width="100%"),
+                            rx.input(placeholder="Product Name (e.g. Apple)", name="name", required=True, width="100%"),
+                            rx.input(placeholder="Description / Category", name="description", required=True, width="100%"),
                             rx.hstack(
                                 rx.input(placeholder="Price ($)", name="price", type="number", step="0.01", required=True, width="100%"),
                                 rx.input(placeholder="Stock Qty", name="stock", type="number", required=True, width="100%"),
@@ -160,7 +190,7 @@ def admin_inventory_page() -> rx.Component:
                             ),
                             rx.hstack(
                                 rx.button("Cancel", type="button", variant="soft", color_scheme="gray", on_click=lambda: AppState.set_is_add_open(False)),
-                                rx.button("Create Product", type="submit"),
+                                rx.button("CREATE", type="submit", bg="linear-gradient(135deg, #8b5cf6, #7c3aed)", color="white", weight="bold"),
                                 spacing="3",
                                 justify="end",
                                 width="100%",
@@ -175,7 +205,7 @@ def admin_inventory_page() -> rx.Component:
                 open=AppState.is_add_open,
                 on_open_change=AppState.set_is_add_open,
             ),
-            # --- Edit Product Modal ---
+            # Edit modal
             rx.dialog.root(
                 rx.dialog.content(
                     rx.dialog.title("Edit Product"),
@@ -191,7 +221,7 @@ def admin_inventory_page() -> rx.Component:
                         rx.select(["Normal", "Low Stock", "Overstock"], value=AppState.edit_tag, on_change=AppState.set_edit_tag, width="100%"),
                         rx.hstack(
                             rx.button("Cancel", variant="soft", color_scheme="gray", on_click=lambda: AppState.set_is_edit_open(False)),
-                            rx.button("Save Changes", on_click=AppState.save_edit),
+                            rx.button("SAVE", on_click=AppState.save_edit, bg="linear-gradient(135deg, #8b5cf6, #7c3aed)", color="white", weight="bold"),
                             spacing="3",
                             justify="end",
                             width="100%",
@@ -203,17 +233,17 @@ def admin_inventory_page() -> rx.Component:
                 open=AppState.is_edit_open,
                 on_open_change=AppState.set_is_edit_open,
             ),
-            # --- Delete Confirmation Alert Dialog ---
+            # Delete alert
             rx.alert_dialog.root(
                 rx.alert_dialog.content(
                     rx.alert_dialog.title("Delete Product"),
                     rx.alert_dialog.description(
-                        f"Are you sure you want to permanently delete '{AppState.delete_target_name}'? This action cannot be undone.",
+                        f"Are you sure you want to delete '{AppState.delete_target_name}'?",
                         size="2",
                     ),
                     rx.hstack(
                         rx.alert_dialog.cancel(
-                            rx.button("No, Cancel", variant="soft", color_scheme="gray", cursor="pointer")
+                            rx.button("Cancel", variant="soft", color_scheme="gray", cursor="pointer")
                         ),
                         rx.alert_dialog.action(
                             rx.button("Yes, Delete", color_scheme="red", on_click=AppState.confirm_delete, cursor="pointer")
@@ -226,12 +256,12 @@ def admin_inventory_page() -> rx.Component:
                 open=AppState.is_delete_open,
                 on_open_change=AppState.set_is_delete_open,
             ),
-            max_width="1360px",
+            max_width="100%",     # <--- CHANGED to stretch
+            padding_x="4em",      # <--- CHANGED horizontal padding
             margin="0 auto",
-            padding="2em",
+            padding_y="2em",
             spacing="6",
             width="100%",
         ),
         min_height="100vh",
-        bg="var(--gray-2)",
     )

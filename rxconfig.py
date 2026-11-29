@@ -1,9 +1,7 @@
 import sys
-
 import reflex as rx
 from reflex import constants
 
-# Windows can reject the generated react-router launcher. Use its Node entry point.
 if sys.platform == "win32":
     router_cli = "node ./node_modules/@react-router/dev/bin.cjs"
     constants.PackageJson.Commands.DEV = f"{router_cli} dev --host"
@@ -16,5 +14,5 @@ config = rx.Config(
         rx.plugins.SitemapPlugin(),
         rx.plugins.TailwindV4Plugin(),
         rx.plugins.RadixThemesPlugin(),
-    ]
+    ],
 )

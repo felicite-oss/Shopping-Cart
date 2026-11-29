@@ -1,5 +1,11 @@
 import reflex as rx 
 
+class User(rx.Model, table=True):
+    """Registered player accounts."""
+    username: str
+    password: str
+    role: str = "user"  # Default to customer. Use "admin" for admin accounts.
+
 class Product(rx.Model, table=True):
     """Inventory item table."""
     name: str

@@ -6,11 +6,11 @@ from ..models import Order
 
 def order_row(order: Order) -> rx.Component:
     return rx.table.row(
-        rx.table.cell(rx.badge(f"#{order.id}", variant="outline")),
-        rx.table.cell(rx.text(order.username, weight="medium")),
-        rx.table.cell(order.items_summary),
-        rx.table.cell(rx.text(f"${order.total_price:.2f}", weight="bold", color="green")),
-        rx.table.cell(rx.text(order.created_at, size="2", color="gray")),
+        rx.table.cell(rx.badge(f"#{order.id}", color_scheme="violet", variant="solid", size="1", radius="full")),
+        rx.table.cell(rx.text(order.username, weight="bold", color="#fafafa")),
+        rx.table.cell(rx.text(order.items_summary, color="#a1a1aa", size="2")),
+        rx.table.cell(rx.text(f"+${order.total_price:.2f}", weight="bold", color="#4ade80", font_family="'JetBrains Mono', monospace")),
+        rx.table.cell(rx.text(order.created_at, size="2", color="#71717a")),
         align="center",
     )
 
@@ -21,26 +21,33 @@ def admin_orders_page() -> rx.Component:
         rx.vstack(
             rx.hstack(
                 rx.vstack(
-                    rx.heading("Incoming Order Logs", size="6", weight="bold"),
-                    rx.text("Live record of all completed customer checkouts.", size="2", color="gray"),
+                    rx.hstack(
+                        rx.icon("scroll-text", size=20, color="#a78bfa"),
+                        rx.heading("ORDER HISTORY", size="8", weight="bold", letter_spacing="0.02em", color="#fafafa"),
+                        spacing="2",
+                        align="center",
+                    ),
+                    rx.text("A record of all completed customer orders.", size="2", color="#a1a1aa"),
                     spacing="1",
                 ),
                 rx.spacer(),
                 rx.button(
-                    rx.icon("refresh-cw", size=15),
-                    "Sync Orders",
+                    rx.icon("rotate-cw", size=15),
+                    "Sync",
                     on_click=AppState.load_data,
                     variant="outline",
+                    color_scheme="violet",
                     cursor="pointer",
+                    border_radius="10px",
                 ),
                 width="100%",
-                align="center",
+                align="end",
             ),
-            rx.card(
+            rx.box(
                 rx.table.root(
                     rx.table.header(
                         rx.table.row(
-                            rx.table.column_header_cell("Order ID"),
+                            rx.table.column_header_cell("Order"),
                             rx.table.column_header_cell("Customer"),
                             rx.table.column_header_cell("Items Purchased"),
                             rx.table.column_header_cell("Total"),
@@ -52,14 +59,17 @@ def admin_orders_page() -> rx.Component:
                     variant="surface",
                 ),
                 padding="1.5em",
+                bg="rgba(24, 24, 27, 0.7)",
+                border="1px solid rgba(139, 92, 246, 0.25)",
+                border_radius="14px",
                 width="100%",
             ),
-            max_width="1360px",
+            max_width="100%",     # <--- CHANGED to stretch
+            padding_x="4em",      # <--- CHANGED horizontal padding
             margin="0 auto",
-            padding="2em",
+            padding_y="2em",
             spacing="6",
             width="100%",
         ),
         min_height="100vh",
-        bg="var(--gray-2)",
     )
