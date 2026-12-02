@@ -192,7 +192,7 @@ def cart_page() -> rx.Component:
                         rx.button(
                             rx.icon("lock", size=15),
                             "CHECKOUT",
-                            on_click=lambda: AppState.set_is_checkout_open(True),
+                            on_click=AppState.open_checkout,
                             size="3",
                             width="100%",
                             disabled=AppState.cart_count == 0,
@@ -230,37 +230,224 @@ def cart_page() -> rx.Component:
                 width="100%",
                 flex_direction=rx.breakpoints(initial="column", md="row"),
             ),
-            rx.alert_dialog.root(
-                rx.alert_dialog.content(
-                    rx.alert_dialog.title("Confirm Order"),
-                    rx.alert_dialog.description(
-                        f"Are you sure you want to place this order for ${AppState.cart_total}?",
-                        size="2",
+
+            # --- REALISTIC CHECKOUT MODAL ---
+            rx.dialog.root(
+                rx.dialog.content(
+                    
+                    # 1. SUCCESS VIEW
+                    rx.cond(
+                        AppState.checkout_step == "success",
+                        rx.vstack(
+                            rx.center(
+                                rx.icon("circle-check", size=50, color="#4ade80"),
+                                bg="rgba(74, 222, 128, 0.1)",
+                                padding="1.5em",
+                                border_radius="full",
+                            ),
+                            rx.heading("Order Placed Successfully!", size="6", color="#fafafa", text_align="center"),
+                            rx.text(f"Order ID: {AppState.last_order_id}", color="#a1a1aa"),
+                            rx.text("Your items are on the way. We will notify you once they are shipped.", color="#a1a1aa", text_align="center"),
+                            rx.hstack(
+                                rx.button(
+                                    "Close",
+                                    variant="outline",
+                                    color_scheme="violet",
+                                    on_click=AppState.close_checkout,
+                                ),
+                                rx.link(
+                                    rx.button(
+                                        "Return to Store",
+                                        bg="linear-gradient(135deg, #8b5cf6, #7c3aed)",
+                                        color="white",
+                                        weight="bold",
+                                    ),
+                                    href="/store",
+                                    underline="none",
+                                ),
+                                spacing="4",
+                                margin_top="1em",
+                            ),
+                            spacing="4",
+                            align="center",
+                            padding_y="2em",
+                        ),
                     ),
-                    rx.hstack(
-                        rx.alert_dialog.cancel(
-                            rx.button("Cancel", variant="soft", color_scheme="gray", cursor="pointer")
+
+                    # 2. PROCESSING VIEW
+                    rx.cond(
+                        AppState.checkout_step == "processing",
+                        rx.vstack(
+                            rx.spinner(size="3", color="violet", margin_y="1em"),
+                            rx.heading("Processing Payment...", size="5", color="white"),
+                            rx.text("Please do not close this window.", size="2", color="#a1a1aa"),
+                            align="center", spacing="3", padding_y="3em"
                         ),
-                        rx.alert_dialog.action(
-                            rx.button(
-                                "CONFIRM",
-                                on_click=AppState.confirm_checkout,
-                                cursor="pointer",
-                                bg="linear-gradient(135deg, #22c55e, #16a34a)",
-                                color="white",
-                                weight="bold",
-                            )
+                    ),
+
+                    # 3. PAYMENT GATEWAY VIEW (UPDATED WITH BINDINGS & ERRORS)
+                    rx.cond(
+                        AppState.checkout_step == "payment",
+                        rx.vstack(
+                            rx.dialog.title("Payment Gateway"),
+                            rx.text(f"Paying via {AppState.checkout_payment_method}", size="2", color="#a1a1aa"),
+                            
+                            rx.cond(
+                                AppState.checkout_payment_method == "Credit Card",
+                                rx.vstack(
+                                    rx.vstack(
+                                        rx.input(
+                                            placeholder="Card Number", 
+                                            value=AppState.card_number,
+                                            on_change=AppState.set_card_number,
+                                            width="100%"
+                                        ),
+                                        rx.cond(
+                                            AppState.error_card_number != "",
+                                            rx.text(AppState.error_card_number, color="#f87171", size="1")
+                                        ),
+                                        width="100%", spacing="1"
+                                    ),
+                                    rx.hstack(
+                                        rx.vstack(
+                                            rx.input(
+                                                placeholder="MM/YY", 
+                                                value=AppState.card_expiry,
+                                                on_change=AppState.set_card_expiry,
+                                                width="100%"
+                                            ),
+                                            rx.cond(
+                                                AppState.error_card_expiry != "",
+                                                rx.text(AppState.error_card_expiry, color="#f87171", size="1")
+                                            ),
+                                            width="50%", spacing="1"
+                                        ),
+                                        rx.vstack(
+                                            rx.input(
+                                                placeholder="CVV", 
+                                                value=AppState.card_cvv,
+                                                on_change=AppState.set_card_cvv,
+                                                width="100%"
+                                            ),
+                                            rx.cond(
+                                                AppState.error_card_cvv != "",
+                                                rx.text(AppState.error_card_cvv, color="#f87171", size="1")
+                                            ),
+                                            width="50%", spacing="1"
+                                        ),
+                                        spacing="2", width="100%"
+                                    ),
+                                    spacing="2", width="100%", margin_y="1em"
+                                ),
+                                rx.vstack(
+                                    rx.input(
+                                        placeholder="GCash Mobile Number", 
+                                        value=AppState.gcash_number,
+                                        on_change=AppState.set_gcash_number,
+                                        width="100%"
+                                    ),
+                                    rx.cond(
+                                        AppState.error_gcash != "",
+                                        rx.text(AppState.error_gcash, color="#f87171", size="1")
+                                    ),
+                                    spacing="1", width="100%", margin_y="1em"
+                                )
+                            ),
+                            
+                            rx.box(height="1px", width="100%", bg="rgba(139, 92, 246, 0.25)", margin_y="1em"),
+                            rx.hstack(
+                                rx.text("Total to Pay", weight="bold", size="2", color="#fafafa"),
+                                rx.spacer(),
+                                rx.text(f"${AppState.cart_total}", weight="bold", size="4", color="#a78bfa"),
+                                width="100%",
+                            ),
+                            
+                            rx.hstack(
+                                rx.button(
+                                    "Cancel", 
+                                    variant="soft", 
+                                    color_scheme="gray", 
+                                    on_click=AppState.close_checkout
+                                ),
+                                rx.button(
+                                    f"PAY ${AppState.cart_total}",
+                                    on_click=AppState.process_payment,
+                                    bg="linear-gradient(135deg, #22c55e, #16a34a)",
+                                    color="white",
+                                    weight="bold",
+                                ),
+                                spacing="3", justify="end", width="100%", margin_top="1em",
+                            ),
+                            spacing="4", width="100%",
                         ),
-                        spacing="3",
-                        justify="end",
-                        margin_top="1.2em",
+                    ),
+
+                    # 4. FORM VIEW
+                    rx.cond(
+                        AppState.checkout_step == "form",
+                        rx.vstack(
+                            rx.dialog.title("Secure Checkout"),
+                            rx.text("Please provide your shipping details.", size="2", color="#a1a1aa"),
+
+                            # Shipping Form
+                            rx.vstack(
+                                rx.text("Shipping Information", weight="bold", size="2", color="#fafafa"),
+                                rx.input(placeholder="Full Name", value=AppState.checkout_name, on_change=AppState.set_checkout_name, width="100%"),
+                                rx.input(placeholder="Delivery Address", value=AppState.checkout_address, on_change=AppState.set_checkout_address, width="100%"),
+                                rx.input(placeholder="Phone Number", value=AppState.checkout_phone, on_change=AppState.set_checkout_phone, width="100%"),
+                                spacing="2",
+                                width="100%",
+                                margin_top="1em",
+                            ),
+
+                            # Payment Method
+                            rx.vstack(
+                                rx.text("Payment Method", weight="bold", size="2", color="#fafafa"),
+                                rx.select(
+                                    ["Cash on Delivery", "Credit Card", "GCash"],
+                                    value=AppState.checkout_payment_method,
+                                    on_change=AppState.set_checkout_payment_method,
+                                    width="100%",
+                                ),
+                                spacing="2",
+                                width="100%",
+                                margin_top="1em",
+                            ),
+
+                            rx.box(height="1px", width="100%", bg="rgba(139, 92, 246, 0.25)", margin_y="1em"),
+                            rx.hstack(
+                                rx.text("Total to Pay", weight="bold", size="2", color="#fafafa"),
+                                rx.spacer(),
+                                rx.text(f"${AppState.cart_total}", weight="bold", size="4", color="#a78bfa"),
+                                width="100%",
+                            ),
+
+                            rx.hstack(
+                                rx.button("Cancel", variant="soft", color_scheme="gray", cursor="pointer", on_click=AppState.close_checkout),
+                                rx.button(
+                                    "PLACE ORDER",
+                                    on_click=AppState.place_order,
+                                    bg="linear-gradient(135deg, #22c55e, #16a34a)",
+                                    color="white",
+                                    weight="bold",
+                                    cursor="pointer",
+                                ),
+                                spacing="3",
+                                justify="end",
+                                width="100%",
+                                margin_top="1em",
+                            ),
+                            spacing="4",
+                            width="100%",
+                        ),
                     ),
                 ),
                 open=AppState.is_checkout_open,
                 on_open_change=AppState.set_is_checkout_open,
             ),
-            max_width="100%",       # <--- CHANGED: Stretches to fill screen
-            padding_x="4em",        # <--- CHANGED: Added side padding
+
+            max_width="100%",
+            padding_x="4em",
             margin="0 auto",
             padding_y="2em",
             spacing="6",

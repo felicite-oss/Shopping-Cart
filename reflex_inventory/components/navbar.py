@@ -77,6 +77,7 @@ def navbar(active_page: str = "") -> rx.Component:
                     _nav_item("Dashboard", "/admin", "layout-dashboard", active_page == "dashboard"),
                     _nav_item("Inventory", "/admin/inventory", "package", active_page == "inventory"),
                     _nav_item("Sales Log", "/admin/orders", "scroll-text", active_page == "orders"),
+                    _nav_item("Inbox", "/admin/messages", "message-square", active_page == "messages"),
                     spacing="2",
                     margin_left="2em",
                 ),
@@ -100,6 +101,9 @@ def navbar(active_page: str = "") -> rx.Component:
                         href="/cart",
                         underline="none",
                     ),
+                    _nav_item("My Orders", "/my-orders", "package-check", active_page == "my_orders"),
+                    # ═══ NEW: Buyer Inbox ═══
+                    _nav_item("Inbox", "/my-inbox", "mail", active_page == "my_inbox"),
                     spacing="2",
                     margin_left="2em",
                 ),
@@ -122,9 +126,9 @@ def navbar(active_page: str = "") -> rx.Component:
                 align="center",
             ),
             width="100%",
-            max_width="100%",        # <--- CHANGED: Stretch to full width
-            padding_x="4em",         # <--- CHANGED: Match the page padding
-            padding_y="0.85em",      # <--- CHANGED: Keep vertical spacing
+            max_width="100%",
+            padding_x="4em",
+            padding_y="0.85em",
             margin="0 auto",
             align="center",
         ),

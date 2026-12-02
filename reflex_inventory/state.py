@@ -1,26 +1,26 @@
 import asyncio
 import re
+import json
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Any
 import reflex as rx
 from sqlmodel import select
-from .models import Product, Order, User
+from .models import Product, Order, User, Message
 
 def _is_valid_email(email: str) -> bool:
-    """Simple regex to check if the string is a valid email format."""
     pattern = r"^[\w\.-]+@[\w\.-]+\.\w+$"
     return re.match(pattern, email) is not None
 
 class AppState(rx.State):
     # --- Auth State ---
     is_authenticated: bool = False
-    role: str = ""  # "admin" or "user"
-    username: str = "" # Stores the email
+    role: str = ""
+    username: str = ""
     login_username: str = ""
     login_password: str = ""
     login_error: str = ""
     login_success: str = ""
-    auth_loading_status: str = "" 
+    auth_loading_status: str = ""
 
     # --- Signup State ---
     is_signup_mode: bool = False
@@ -34,6 +34,8 @@ class AppState(rx.State):
     # --- Data State ---
     products: List[Product] = []
     orders: List[Order] = []
+    my_orders: List[Order] = []
+    my_messages: List[Message] = []
 
     # --- Search State ---
     admin_search: str = ""
@@ -45,6 +47,22 @@ class AppState(rx.State):
     is_logout_open: bool = False
     is_delete_open: bool = False
     is_checkout_open: bool = False
+
+    # --- Rating modal state ---
+    is_rate_open: bool = False
+    rating_order_id: int = 0
+    rating_value: int = 0
+
+    # --- Contact Seller States ---
+    is_contact_open: bool = False
+    contact_order_id: int = 0
+    contact_message: str = ""
+    all_messages: List[Message] = []
+
+    # ═══ NEW: Reply Modal State ═══
+    is_reply_open: bool = False
+    reply_message_id: int = 0
+    reply_content: str = ""
 
     # --- Delete Target State ---
     delete_target_id: int = 0
@@ -62,6 +80,31 @@ class AppState(rx.State):
     cart: Dict[int, int] = {}
     last_order_message: str = ""
 
+    # --- Cart Alert State ---
+    cart_alert_status: str = ""
+    cart_alert_message: str = ""
+
+    # --- Checkout State (Shopee-style) ---
+    checkout_step: str = "form"
+    checkout_name: str = ""
+    checkout_address: str = ""
+    checkout_phone: str = ""
+    checkout_payment_method: str = "Cash on Delivery"
+    last_order_id: str = ""
+
+    # --- Payment Inputs & Errors ---
+    card_number: str = ""
+    card_expiry: str = ""
+    card_cvv: str = ""
+    gcash_number: str = ""
+    error_card_number: str = ""
+    error_card_expiry: str = ""
+    error_card_cvv: str = ""
+    error_gcash: str = ""
+
+    # --- Order Tab State ---
+    current_order_tab: str = "To Pay"
+
     # ================= EXPLICIT SETTERS =================
     def set_login_username(self, value: str): self.login_username = value
     def set_login_password(self, value: str): self.login_password = value
@@ -69,7 +112,7 @@ class AppState(rx.State):
     def set_signup_password(self, value: str): self.signup_password = value
     def set_is_google_open(self, value: bool): self.is_google_open = value
 
-    def toggle_signup_mode(self): 
+    def toggle_signup_mode(self):
         self.is_signup_mode = not self.is_signup_mode
         self.login_error = ""
         self.signup_error = ""
@@ -90,11 +133,155 @@ class AppState(rx.State):
         try: self.edit_tag = self._get_auto_tag(int(value))
         except ValueError: pass
     def set_edit_tag(self, value: str): self.edit_tag = value
-    
+    def set_current_order_tab(self, tab: str): self.current_order_tab = tab
+
+    # --- Rating modal handlers ---
+    def set_is_rate_open(self, value: bool):
+        self.is_rate_open = value
+        if not value:
+            self.rating_value = 0
+            self.rating_order_id = 0
+
+    def open_rate_modal(self, order_id: int):
+        self.rating_order_id = int(order_id)
+        self.rating_value = 0
+        self.is_rate_open = True
+
+    def close_rate_modal(self):
+        self.is_rate_open = False
+        self.rating_value = 0
+        self.rating_order_id = 0
+
+    def set_rating_value(self, value: int):
+        self.rating_value = int(value)
+
+    def submit_rating(self):
+        if self.rating_value < 1 or self.rating_order_id == 0:
+            return
+        order_id = self.rating_order_id
+        rating = self.rating_value
+        self.is_rate_open = False
+        self.rating_value = 0
+        self.rating_order_id = 0
+        return self.rate_order(order_id, rating)
+
+    # --- Contact Seller Handlers ---
+    def set_is_contact_open(self, value: bool):
+        self.is_contact_open = value
+        if not value:
+            self.contact_message = ""
+            self.contact_order_id = 0
+
+    def open_contact_modal(self, order_id: int):
+        self.contact_order_id = int(order_id)
+        self.contact_message = ""
+        self.is_contact_open = True
+
+    def close_contact_modal(self):
+        self.is_contact_open = False
+        self.contact_message = ""
+        self.contact_order_id = 0
+
+    def set_contact_message(self, value: str):
+        self.contact_message = value
+
+    def send_message(self):
+        if not self.contact_message.strip():
+            return rx.toast.error("Message cannot be empty.")
+            
+        with rx.session() as session:
+            new_msg = Message(
+                order_id=self.contact_order_id,
+                username=self.username,
+                content=self.contact_message.strip(),
+                created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            )
+            session.add(new_msg)
+            session.commit()
+
+        self.is_contact_open = False
+        self.contact_message = ""
+        self.contact_order_id = 0
+        self.load_data()
+        return rx.toast.success("Message sent to seller!")
+
+    # ═══ NEW: Admin Reply Handlers ═══
+    def set_is_reply_open(self, value: bool):
+        self.is_reply_open = value
+        if not value:
+            self.reply_content = ""
+            self.reply_message_id = 0
+
+    def open_reply_modal(self, msg_id: int, existing_reply: str):
+        self.reply_message_id = msg_id
+        self.reply_content = existing_reply
+        self.is_reply_open = True
+
+    def close_reply_modal(self):
+        self.is_reply_open = False
+        self.reply_content = ""
+        self.reply_message_id = 0
+
+    def set_reply_content(self, value: str):
+        self.reply_content = value
+
+    def submit_reply(self):
+        if not self.reply_content.strip():
+            return rx.toast.error("Reply cannot be empty.")
+            
+        with rx.session() as session:
+            msg = session.get(Message, self.reply_message_id)
+            if msg:
+                msg.reply = self.reply_content.strip()
+                msg.replied_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                session.add(msg)
+                session.commit()
+
+        self.is_reply_open = False
+        self.reply_content = ""
+        self.reply_message_id = 0
+        self.load_data()
+        return rx.toast.success("Reply sent to buyer!")
+
     def _get_auto_tag(self, stock: int) -> str:
         if stock <= 5: return "Low Stock"
         elif stock >= 50: return "Overstock"
         return "Normal"
+
+    # ================= CHECKOUT SETTERS =================
+    def set_checkout_name(self, val: str): self.checkout_name = val
+    def set_checkout_address(self, val: str): self.checkout_address = val
+    def set_checkout_phone(self, val: str): self.checkout_phone = val
+    def set_checkout_payment_method(self, val: str): self.checkout_payment_method = val
+
+    def set_card_number(self, val: str):
+        self.card_number = val
+        self.error_card_number = ""
+    def set_card_expiry(self, val: str):
+        self.card_expiry = val
+        self.error_card_expiry = ""
+    def set_card_cvv(self, val: str):
+        self.card_cvv = val
+        self.error_card_cvv = ""
+    def set_gcash_number(self, val: str):
+        self.gcash_number = val
+        self.error_gcash = ""
+
+    def open_checkout(self):
+        self.checkout_step = "form"
+        self.is_checkout_open = True
+        self.card_number = ""
+        self.card_expiry = ""
+        self.card_cvv = ""
+        self.gcash_number = ""
+        self.error_card_number = ""
+        self.error_card_expiry = ""
+        self.error_card_cvv = ""
+        self.error_gcash = ""
+
+    def close_checkout(self):
+        self.is_checkout_open = False
+        self.checkout_step = "form"
 
     # ================= AUTHENTICATION =================
     def fill_admin_demo(self):
@@ -112,31 +299,20 @@ class AppState(rx.State):
         self.is_signup_mode = False
 
     def login_with_google(self):
-        """Opens the mock Google Account Picker"""
         self.login_error = ""
         self.login_success = ""
         self.is_google_open = True
 
     async def select_google_account(self, email: str, name: str):
-        """Triggered when a user clicks an account in the Google popup"""
         self.is_google_open = False
-        
-        # 1. Show Loading Overlay
         self.auth_loading_status = "loading"
         yield
-        
-        # 2. Artificial delay to simulate OAuth
         await asyncio.sleep(1.5)
-        
-        # 3. Log them in
         self.auth_loading_status = "success"
-        self._set_logged_in("user", name) 
-        self.username = email 
+        self._set_logged_in("user", name)
+        self.username = email
         yield
-        
         await asyncio.sleep(1.5)
-        
-        # 4. Close overlay and redirect
         self.auth_loading_status = ""
         yield rx.redirect("/store")
 
@@ -147,7 +323,6 @@ class AppState(rx.State):
         self.login_error = ""
         self.login_success = ""
 
-        # 1. Validate Email Format
         if not _is_valid_email(email):
             if "@" not in email:
                 self.login_error = f"Please enter a valid email (e.g., {email}@gmail.com)."
@@ -156,19 +331,14 @@ class AppState(rx.State):
             yield
             return
 
-        # 2. Show Custom SweetAlert Loading Overlay
         self.auth_loading_status = "loading"
         yield
-
-        # 3. Artificial 3-second loading delay
         await asyncio.sleep(3)
 
-        # 4. Validate credentials
         is_valid = False
         role = "user"
         name = ""
 
-        # --- UPDATED CREDENTIALS ---
         if email == "admin@gmail.com" and pwd == "admin123":
             is_valid, role, name = True, "admin", "Admin"
         elif email == "customer@gmail.com" and pwd == "user12345":
@@ -184,22 +354,17 @@ class AppState(rx.State):
             self.auth_loading_status = "error"
             yield
             await asyncio.sleep(2)
-            self.auth_loading_status = "" # Close overlay
+            self.auth_loading_status = ""
             yield
             return
 
-        # 5. Success! Show success state in overlay
         self.auth_loading_status = "success"
         self._set_logged_in(role, name)
         yield
-
-        # 6. Wait a moment for the user to see the success message
         await asyncio.sleep(1.5)
-
-        # 7. Close overlay and redirect
         self.auth_loading_status = ""
         yield
-        
+
         if role == "admin":
             yield rx.redirect("/admin")
         else:
@@ -210,8 +375,7 @@ class AppState(rx.State):
         pwd = self.signup_password.strip()
 
         self.signup_error = ""
-        
-        # 1. Validate Email Format
+
         if not _is_valid_email(email):
             if "@" not in email:
                 self.signup_error = f"Please enter a valid email (e.g., {email}@gmail.com)."
@@ -220,17 +384,13 @@ class AppState(rx.State):
             yield
             return
 
-        # 2. Validate Password Length (8 chars)
         if len(pwd) < 8:
             self.signup_error = "Password must be at least 8 characters."
             yield
             return
 
-        # 3. Show Custom SweetAlert Loading Overlay
         self.auth_loading_status = "loading"
         yield
-
-        # 4. Artificial 3-second loading delay
         await asyncio.sleep(3)
 
         with rx.session() as session:
@@ -243,25 +403,20 @@ class AppState(rx.State):
                 self.auth_loading_status = ""
                 yield
                 return
-            
+
             new_user = User(username=email, password=pwd, role="user")
             session.add(new_user)
             session.commit()
 
-        # 5. Success! Show success state in overlay
         self.auth_loading_status = "success"
         self.is_signup_mode = False
-        self.login_username = email      
-        self.login_password = ""        
+        self.login_username = email
+        self.login_password = ""
         self.login_success = "Account created! Please log in."
         self.signup_username = ""
         self.signup_password = ""
         yield
-
-        # 6. Wait a moment for the user to see the success message
         await asyncio.sleep(1.5)
-
-        # 7. Close overlay
         self.auth_loading_status = ""
         yield
 
@@ -304,6 +459,45 @@ class AppState(rx.State):
         with rx.session() as session:
             self.products = list(session.exec(select(Product).order_by(Product.id.desc())).all())
             self.orders = list(session.exec(select(Order).order_by(Order.id.desc())).all())
+            
+            # Load messages for admin
+            self.all_messages = list(session.exec(select(Message).order_by(Message.id.desc())).all())
+
+            if self.username:
+                self.my_orders = list(
+                    session.exec(
+                        select(Order)
+                        .where(Order.username == self.username)
+                        .order_by(Order.id.desc())
+                    ).all()
+                )
+                # Load messages for this specific buyer
+                self.my_messages = list(
+                    session.exec(
+                        select(Message)
+                        .where(Message.username == self.username)
+                        .order_by(Message.id.desc())
+                    ).all()
+                )
+
+    # ═══ UPDATED: Include reply details ═══
+    @rx.var
+    def my_messages_with_details(self) -> List[Dict[str, Any]]:
+        msgs = []
+        for msg in self.my_messages:
+            order = next((o for o in self.my_orders if o.id == msg.order_id), None)
+            items_summary = order.items_summary if order else "Unknown Items"
+            
+            msgs.append({
+                "id": msg.id,
+                "order_id": msg.order_id,
+                "content": msg.content,
+                "created_at": msg.created_at,
+                "items_summary": items_summary,
+                "reply": msg.reply,
+                "replied_at": msg.replied_at
+            })
+        return msgs
 
     @rx.var
     def filtered_admin_products(self) -> List[Product]:
@@ -427,17 +621,34 @@ class AppState(rx.State):
         return rx.toast.info(f"Stock status set to {new_tag}.")
 
     # ================= SHOPPING CART & CHECKOUT =================
-    def add_to_cart(self, product_id: int):
+    async def add_to_cart(self, product_id: int):
         self.last_order_message = ""
         with rx.session() as session:
             product = session.get(Product, product_id)
+
             if not product or product.is_archived:
-                return rx.toast.error("Item is no longer available.")
+                self.cart_alert_status = "error"
+                self.cart_alert_message = "Item is no longer available."
+                yield
+                await asyncio.sleep(2)
+                self.cart_alert_status = ""
+                return
+
             current_qty = self.cart.get(product_id, 0)
             if current_qty + 1 > product.stock:
-                return rx.toast.error(f"Cannot exceed available stock ({product.stock}).")
+                self.cart_alert_status = "error"
+                self.cart_alert_message = f"Cannot exceed available stock ({product.stock})."
+                yield
+                await asyncio.sleep(2)
+                self.cart_alert_status = ""
+                return
+
             self.cart[product_id] = current_qty + 1
-            return rx.toast.success(f"Added {product.name} to cart.")
+            self.cart_alert_status = "success"
+            self.cart_alert_message = f"Added {product.name} to basket!"
+            yield
+            await asyncio.sleep(2)
+            self.cart_alert_status = ""
 
     def increment_cart(self, product_id: int):
         return self.add_to_cart(product_id)
@@ -484,17 +695,72 @@ class AppState(rx.State):
                 total += product_map[pid].price * qty
         return f"{total:,.2f}"
 
-    def confirm_checkout(self):
-        self.is_checkout_open = False
+    def place_order(self):
+        if not self.checkout_name.strip() or not self.checkout_address.strip() or not self.checkout_phone.strip():
+            return rx.toast.error("Please fill in all shipping details.")
+
         if not self.cart:
             return rx.toast.error("Your cart is empty.")
+
+        if self.checkout_payment_method != "Cash on Delivery":
+            self.checkout_step = "payment"
+            return
+
+        self.finalize_order()
+
+    async def process_payment(self):
+        is_valid = True
+
+        if self.checkout_payment_method == "Credit Card":
+            if not self.card_number.strip():
+                self.error_card_number = "Card number is required."
+                is_valid = False
+            if not self.card_expiry.strip():
+                self.error_card_expiry = "Expiry date is required."
+                is_valid = False
+            if not self.card_cvv.strip():
+                self.error_card_cvv = "CVV is required."
+                is_valid = False
+        elif self.checkout_payment_method == "GCash":
+            if not self.gcash_number.strip():
+                self.error_gcash = "GCash number is required."
+                is_valid = False
+
+        if not is_valid:
+            return
+
+        self.checkout_step = "processing"
+        yield
+        await asyncio.sleep(2)
+        self.finalize_order()
+        yield
+
+    def finalize_order(self):
         with rx.session() as session:
-            summary_parts = []
-            total_cost = 0.0
             for pid, qty in self.cart.items():
                 product = session.get(Product, pid)
                 if not product or product.is_archived or product.stock < qty:
+                    self.checkout_step = "form"
                     return rx.toast.error(f"Insufficient stock for {product.name if product else 'item'}.")
+
+        import random
+        self.last_order_id = f"SHP-{random.randint(100000, 999999)}"
+
+        order_items = []
+        product_map = {p.id: p for p in self.products}
+        for pid, qty in self.cart.items():
+            if pid in product_map:
+                p = product_map[pid]
+                order_items.append({
+                    "name": p.name,
+                    "qty": qty,
+                    "price": p.price,
+                    "subtotal": p.price * qty
+                })
+
+        with rx.session() as session:
+            summary_parts = []
+            total_cost = 0.0
             for pid, qty in self.cart.items():
                 product = session.get(Product, pid)
                 product.stock -= qty
@@ -502,15 +768,134 @@ class AppState(rx.State):
                 session.add(product)
                 summary_parts.append(f"{qty}x {product.name}")
                 total_cost += product.price * qty
+
+            initial_status = "To Ship" if self.checkout_payment_method != "Cash on Delivery" else "To Pay"
+
             new_order = Order(
                 username=self.username,
                 items_summary=", ".join(summary_parts),
                 total_price=total_cost,
                 created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                status=initial_status,
+                rating=0,
+                shipping_name=self.checkout_name,
+                shipping_address=self.checkout_address,
+                shipping_phone=self.checkout_phone,
+                payment_method=self.checkout_payment_method,
+                items_json=json.dumps(order_items)
             )
             session.add(new_order)
             session.commit()
+
+        self.checkout_step = "success"
+        self.last_order_message = f"Order {self.last_order_id} placed successfully!"
         self.cart = {}
         self.load_data()
-        self.last_order_message = f"Order confirmed! Total paid: ${total_cost:,.2f}"
-        return rx.toast.success(self.last_order_message)
+        self.checkout_name = ""
+        self.checkout_address = ""
+        self.checkout_phone = ""
+
+    def confirm_checkout(self):
+        return self.place_order()
+
+    # ================= ADMIN: UPDATE ORDER STATUS =================
+    def update_order_status(self, order_id: int, new_status: str):
+        with rx.session() as session:
+            order = session.get(Order, order_id)
+            if order:
+                order.status = new_status
+                session.add(order)
+                session.commit()
+        self.load_data()
+        return rx.toast.success(f"Order #{order_id} status updated to {new_status}.")
+
+    # ================= CUSTOMER: RATE ORDER =================
+    def rate_order(self, order_id: int, rating: int):
+        with rx.session() as session:
+            order = session.get(Order, order_id)
+            if order:
+                order.rating = rating
+                order.status = "Complete"
+                session.add(order)
+                session.commit()
+        self.load_data()
+        return rx.toast.success("Thank you for your rating!")
+
+    # ================= CANCEL ORDER =================
+    def cancel_order(self, order_id: int):
+        with rx.session() as session:
+            order = session.get(Order, order_id)
+            if order:
+                raw_items = json.loads(order.items_json) if order.items_json else []
+                for item in raw_items:
+                    product = session.exec(select(Product).where(Product.name == item["name"])).first()
+                    if product:
+                        product.stock += item["qty"]
+                        product.status_tag = self._get_auto_tag(product.stock)
+                        session.add(product)
+
+                order.status = "Cancelled"
+                order.cancellation_details = f"Cancelled by user on {datetime.now().strftime('%b %d, %Y at %I:%M %p')}"
+                session.add(order)
+                session.commit()
+
+        self.load_data()
+        return rx.toast.success(f"Order #{order_id} has been cancelled.")
+
+    # ================= BUY AGAIN =================
+    def buy_again(self, order_id: int):
+        with rx.session() as session:
+            order = session.get(Order, order_id)
+            if order:
+                raw_items = json.loads(order.items_json) if order.items_json else []
+                added_count = 0
+                for item in raw_items:
+                    product = session.exec(select(Product).where(Product.name == item["name"])).first()
+                    if product and not product.is_archived and product.stock >= item["qty"]:
+                        current_qty = self.cart.get(product.id, 0)
+                        self.cart[product.id] = current_qty + item["qty"]
+                        added_count += 1
+
+                if added_count > 0:
+                    return rx.redirect("/cart")
+                else:
+                    return rx.toast.error("Items are currently out of stock or unavailable.")
+        return rx.toast.error("Could not process request.")
+
+    # ================= PARSED ORDERS FOR FRONTEND =================
+    @rx.var
+    def my_orders_with_items(self) -> List[Dict[str, Any]]:
+        parsed_orders = []
+        tab = self.current_order_tab
+        for order in self.my_orders:
+            raw_items = json.loads(order.items_json) if order.items_json else []
+
+            items_text = ""
+            for item in raw_items:
+                items_text += f"{item.get('qty', 0)}x {item.get('name', '')} - ${item.get('subtotal', 0):,.2f}\n"
+
+            payment_status = f"PAID via {order.payment_method}" if order.payment_method != "Cash on Delivery" else "Cash on Delivery"
+
+            if tab == "All":
+                show = True
+            elif tab == "To Rate":
+                show = (order.status == "To Receive") and (order.rating == 0)
+            else:
+                show = tab == order.status
+
+            if show:
+                parsed_orders.append({
+                    "id": order.id,
+                    "created_at": order.created_at,
+                    "total_price": f"{order.total_price:,.2f}",
+                    "payment_method": order.payment_method,
+                    "payment_status": payment_status,
+                    "shipping_name": order.shipping_name,
+                    "shipping_address": order.shipping_address,
+                    "shipping_phone": order.shipping_phone,
+                    "status": order.status,
+                    "rating": order.rating,
+                    "cancellation_details": order.cancellation_details,
+                    "items_display": items_text.strip()
+                })
+        return parsed_orders

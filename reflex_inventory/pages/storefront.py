@@ -4,7 +4,6 @@ from ..components.navbar import navbar
 from ..models import Product
 from .admin_inventory import stock_badge
 
-
 def loot_card(product: Product) -> rx.Component:
     return rx.box(
         rx.vstack(
@@ -170,12 +169,68 @@ def storefront_page() -> rx.Component:
                     border="1px dashed rgba(139, 92, 246, 0.3)",
                 ),
             ),
-            max_width="100%",       # <--- CHANGED: Stretches to fill screen
-            padding_x="4em",        # <--- CHANGED: Added side padding
+            max_width="100%",
+            padding_x="4em",
             margin="0 auto",
             padding_y="2em",
             spacing="6",
             width="100%",
         ),
-        min_height="100vh",
+        
+        # --- NEW: CART SWEET ALERT OVERLAY ---
+        # Moved above min_height to fix SyntaxError
+        rx.dialog.root(
+            rx.dialog.content(
+                rx.vstack(
+                    # Success State
+                    rx.cond(
+                        AppState.cart_alert_status == "success",
+                        rx.vstack(
+                            rx.center(
+                                rx.icon("circle-check", size=40, color="#4ade80"),
+                                bg="rgba(74, 222, 128, 0.15)",
+                                border_radius="full",
+                                padding="1em",
+                                margin_y="0.5em",
+                                box_shadow="0 0 20px rgba(74, 222, 128, 0.4)",
+                            ),
+                            rx.heading("Success!", size="5", weight="bold", color="white"),
+                            rx.text(AppState.cart_alert_message, size="2", color="#a1a1aa", text_align="center"),
+                            align="center",
+                            spacing="3",
+                        ),
+                    ),
+                    # Error State
+                    rx.cond(
+                        AppState.cart_alert_status == "error",
+                        rx.vstack(
+                            rx.center(
+                                rx.icon("triangle-alert", size=40, color="#f87171"),
+                                bg="rgba(248, 113, 113, 0.15)",
+                                border_radius="full",
+                                padding="1em",
+                                margin_y="0.5em",
+                                box_shadow="0 0 20px rgba(248, 113, 113, 0.4)",
+                            ),
+                            rx.heading("Oops!", size="5", weight="bold", color="white"),
+                            rx.text(AppState.cart_alert_message, size="2", color="#a1a1aa", text_align="center"),
+                            align="center",
+                            spacing="3",
+                        ),
+                    ),
+                    align="center",
+                    justify="center",
+                    width="100%",
+                ),
+                bg="rgba(24, 24, 27, 0.95)",
+                border="1px solid rgba(139, 92, 246, 0.5)",
+                border_radius="16px",
+                box_shadow="0 0 50px rgba(139, 92, 246, 0.4)",
+                padding="2em",
+                max_width="320px",
+            ),
+            open=AppState.cart_alert_status != "",
+        ),
+        
+        min_height="100vh", # <--- Now placed safely at the end
     )
