@@ -4,20 +4,59 @@ from ..components.navbar import navbar
 
 
 def cart_item_row(item: dict) -> rx.Component:
+    is_oos = item["current_stock"].to(int) <= 0
+    is_selected = item["is_selected"].to(bool)
+
     return rx.hstack(
+        # ═══ FIXED: Custom Checkbox using rx.cond for guaranteed reactivity ═══
+        rx.box(
+            rx.cond(
+                is_selected,
+                rx.icon("check", size=14, color="white"),
+                rx.fragment()
+            ),
+            width="22px",
+            height="22px",
+            display="flex",
+            align_items="center",
+            justify_content="center",
+            bg=rx.cond(is_selected, "#8b5cf6", "transparent"),
+            border=rx.cond(is_selected, "1px solid #8b5cf6", "1px solid #52525b"),
+            border_radius="6px",
+            cursor=rx.cond(is_oos, "not-allowed", "pointer"),
+            on_click=lambda: AppState.toggle_item_selection(item["id"].to(int)),
+            opacity=rx.cond(is_oos, 0.5, 1.0),
+            transition="all 0.15s ease",
+        ),
+        
         rx.center(
-            rx.icon("apple", size=26, color="#c4b5fd"),
+            # ═══ REPLACED ICON WITH IMAGE ═══
+            rx.cond(
+                item["image_url"] != "",
+                rx.image(src=item["image_url"], width="60px", height="60px", border_radius="12px", object_fit="cover"),
+                rx.icon("apple", size=26, color=rx.cond(is_oos, "#52525b", "#c4b5fd"))
+            ),
             width="60px",
             height="60px",
-            bg="radial-gradient(circle, rgba(139, 92, 246, 0.3), rgba(24, 24, 27, 0.9))",
+            bg=rx.cond(is_oos, "rgba(63, 63, 70, 0.5)", "radial-gradient(circle, rgba(139, 92, 246, 0.3), rgba(24, 24, 27, 0.9))"),
+            border=rx.cond(is_oos, "1px solid #52525b", "1px solid rgba(139, 92, 246, 0.35)"),
             border_radius="12px",
-            border="1px solid rgba(139, 92, 246, 0.35)",
             flex_shrink="0",
         ),
+        # ... rest of cart_item_row ...
         rx.vstack(
-            rx.text(item["name"], weight="bold", size="3", color="#fafafa"),
+            rx.hstack(
+                rx.text(item["name"], weight="bold", size="3", color=rx.cond(is_oos, "#71717a", "#fafafa")),
+                rx.cond(
+                    is_oos,
+                    rx.badge("OUT OF STOCK", color_scheme="red", variant="solid", size="1", radius="full"),
+                    rx.fragment()
+                ),
+                spacing="2",
+                align="center",
+            ),
             rx.text(item["description"], size="1", color="#71717a"),
-            rx.text(f"${item['price']} each", size="2", color="#a78bfa", weight="bold"),
+            rx.text(f"{item['price']} each", size="2", color=rx.cond(is_oos, "#71717a", "#a78bfa"), weight="bold"),
             spacing="1",
         ),
         rx.spacer(),
@@ -46,7 +85,7 @@ def cart_item_row(item: dict) -> rx.Component:
             align="center",
         ),
         rx.text(
-            f"${item['subtotal']}",
+            f"{item['subtotal']}",
             weight="bold",
             size="3",
             min_width="85px",
@@ -72,6 +111,14 @@ def cart_item_row(item: dict) -> rx.Component:
 
 def cart_page() -> rx.Component:
     return rx.box(
+        # ═══ AUTO SYNC MAGIC ═══
+        rx.moment(
+            date="2024-01-01",
+            interval=3000,
+            on_change=AppState.load_data,
+            style={"display": "none"},
+        ),
+        
         navbar("cart"),
         rx.vstack(
             rx.hstack(
@@ -101,6 +148,18 @@ def cart_page() -> rx.Component:
                 width="100%",
                 align="center",
             ),
+            
+            rx.cond(
+                AppState.cart_has_out_of_stock,
+                rx.callout(
+                    "Some selected items are currently out of stock. Please unselect them to proceed.",
+                    icon="triangle-alert",
+                    color_scheme="red",
+                    size="2",
+                    width="100%",
+                ),
+            ),
+            
             rx.cond(
                 AppState.last_order_message != "",
                 rx.callout(
@@ -111,11 +170,31 @@ def cart_page() -> rx.Component:
                     width="100%",
                 ),
             ),
+            
             rx.hstack(
                 rx.box(
                     rx.cond(
                         AppState.cart_count > 0,
-                        rx.vstack(rx.foreach(AppState.cart_items_detailed, cart_item_row), width="100%", spacing="0"),
+                        rx.vstack(
+                            # Select All Header
+                            rx.hstack(
+                                rx.checkbox(
+                                    is_checked=AppState.is_all_selected,
+                                    on_change=AppState.toggle_select_all,
+                                    size="2",
+                                    color_scheme="violet",
+                                    cursor="pointer",
+                                ),
+                                rx.text("Select All", size="2", weight="medium", color="#fafafa"),
+                                width="100%",
+                                padding_y="0.5em",
+                                border_bottom="2px solid rgba(139, 92, 246, 0.2)",
+                                margin_bottom="0.5em",
+                            ),
+                            rx.foreach(AppState.cart_items_detailed, cart_item_row), 
+                            width="100%", 
+                            spacing="0"
+                        ),
                         rx.center(
                             rx.vstack(
                                 rx.center(
@@ -164,15 +243,15 @@ def cart_page() -> rx.Component:
                         ),
                         rx.box(height="1px", width="100%", bg="rgba(139, 92, 246, 0.25)"),
                         rx.hstack(
-                            rx.text("Items", size="2", color="#a1a1aa"),
+                            rx.text("Selected Items", size="2", color="#a1a1aa"),
                             rx.spacer(),
-                            rx.text(AppState.cart_count, weight="bold", size="2", color="#fafafa"),
+                            rx.text(AppState.selected_cart_count, weight="bold", size="2", color="#fafafa"),
                             width="100%",
                         ),
                         rx.hstack(
                             rx.text("Subtotal", size="2", color="#a1a1aa"),
                             rx.spacer(),
-                            rx.text(f"${AppState.cart_total}", weight="bold", size="2", color="#fafafa", font_family="'JetBrains Mono', monospace"),
+                            rx.text(f"{AppState.selected_cart_total}", weight="bold", size="2", color="#fafafa", font_family="'JetBrains Mono', monospace"),
                             width="100%",
                         ),
                         rx.hstack(
@@ -185,25 +264,25 @@ def cart_page() -> rx.Component:
                         rx.hstack(
                             rx.text("TOTAL", weight="bold", size="3", color="#fafafa", letter_spacing="0.05em"),
                             rx.spacer(),
-                            rx.text(f"${AppState.cart_total}", weight="bold", size="6", color="#a78bfa", font_family="'JetBrains Mono', monospace"),
+                            rx.text(f"{AppState.selected_cart_total}", weight="bold", size="6", color="#a78bfa", font_family="'JetBrains Mono', monospace"),
                             width="100%",
                             align="center",
                         ),
                         rx.button(
                             rx.icon("lock", size=15),
-                            "CHECKOUT",
+                            f"CHECKOUT ({AppState.selected_cart_count})",
                             on_click=AppState.open_checkout,
                             size="3",
                             width="100%",
-                            disabled=AppState.cart_count == 0,
+                            disabled=(AppState.selected_cart_count == 0) | AppState.cart_has_out_of_stock, 
                             margin_top="0.75em",
-                            cursor="pointer",
-                            bg="linear-gradient(135deg, #22c55e, #16a34a)",
+                            cursor=rx.cond((AppState.selected_cart_count == 0) | AppState.cart_has_out_of_stock, "not-allowed", "pointer"),
+                            bg=rx.cond((AppState.selected_cart_count == 0) | AppState.cart_has_out_of_stock, "rgba(63, 63, 70, 0.6)", "linear-gradient(135deg, #22c55e, #16a34a)"),
                             color="white",
                             weight="bold",
                             letter_spacing="0.08em",
                             border_radius="10px",
-                            box_shadow="0 0 22px rgba(34, 197, 94, 0.4)",
+                            box_shadow=rx.cond((AppState.selected_cart_count == 0) | AppState.cart_has_out_of_stock, "none", "0 0 22px rgba(34, 197, 94, 0.4)"),
                         ),
                         rx.hstack(
                             rx.icon("shield-check", size=14, color="#71717a"),
@@ -231,7 +310,7 @@ def cart_page() -> rx.Component:
                 flex_direction=rx.breakpoints(initial="column", md="row"),
             ),
 
-            # --- REALISTIC CHECKOUT MODAL ---
+            # --- CHECKOUT MODAL ---
             rx.dialog.root(
                 rx.dialog.content(
                     
@@ -285,7 +364,7 @@ def cart_page() -> rx.Component:
                         ),
                     ),
 
-                    # 3. PAYMENT GATEWAY VIEW (UPDATED WITH BINDINGS & ERRORS)
+                    # 3. PAYMENT GATEWAY VIEW
                     rx.cond(
                         AppState.checkout_step == "payment",
                         rx.vstack(
@@ -358,7 +437,7 @@ def cart_page() -> rx.Component:
                             rx.hstack(
                                 rx.text("Total to Pay", weight="bold", size="2", color="#fafafa"),
                                 rx.spacer(),
-                                rx.text(f"${AppState.cart_total}", weight="bold", size="4", color="#a78bfa"),
+                                rx.text(f"{AppState.selected_cart_total}", weight="bold", size="4", color="#a78bfa"),
                                 width="100%",
                             ),
                             
@@ -370,7 +449,7 @@ def cart_page() -> rx.Component:
                                     on_click=AppState.close_checkout
                                 ),
                                 rx.button(
-                                    f"PAY ${AppState.cart_total}",
+                                    f"PAY {AppState.selected_cart_total}",
                                     on_click=AppState.process_payment,
                                     bg="linear-gradient(135deg, #22c55e, #16a34a)",
                                     color="white",
@@ -418,7 +497,7 @@ def cart_page() -> rx.Component:
                             rx.hstack(
                                 rx.text("Total to Pay", weight="bold", size="2", color="#fafafa"),
                                 rx.spacer(),
-                                rx.text(f"${AppState.cart_total}", weight="bold", size="4", color="#a78bfa"),
+                                rx.text(f"{AppState.selected_cart_total}", weight="bold", size="4", color="#a78bfa"),
                                 width="100%",
                             ),
 

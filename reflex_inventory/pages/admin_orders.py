@@ -28,7 +28,6 @@ def rating_display(rating: int) -> rx.Component:
                 lambda i: rx.icon(
                     "star", 
                     size=14, 
-                    # FIXED: Use rx.cond instead of Python if/else
                     fill=rx.cond(i < rating, "currentColor", "none"),
                     color=rx.cond(i < rating, "#f59e0b", "#3f3f46"),
                 )
@@ -49,7 +48,7 @@ def order_row(order: Order) -> rx.Component:
             )
         ),
         rx.table.cell(rx.text(order.items_summary, color="#a1a1aa", size="2")),
-        rx.table.cell(rx.text(f"${order.total_price:.2f}", weight="bold", color="#4ade80", font_family="'JetBrains Mono', monospace")),
+        rx.table.cell(rx.text(f"₱{order.total_price:.2f}", weight="bold", color="#4ade80", font_family="'JetBrains Mono', monospace")),
         rx.table.cell(status_badge(order.status)),
         rx.table.cell(rating_display(order.rating)),
         rx.table.cell(
@@ -66,6 +65,14 @@ def order_row(order: Order) -> rx.Component:
 
 def admin_orders_page() -> rx.Component:
     return rx.box(
+        # ═══ AUTO SYNC MAGIC ═══
+        rx.moment(
+    date="2024-01-01",
+    interval=3000,
+    on_change=AppState.load_data,
+    style={"display": "none"},
+),
+        
         navbar("orders"),
         rx.vstack(
             rx.hstack(

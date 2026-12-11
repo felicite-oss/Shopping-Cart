@@ -1,108 +1,142 @@
 import reflex as rx
 from ..state import AppState
 from ..components.navbar import navbar
-from ..models import Message
+from typing import Dict, Any
 
-def message_row(msg: Message) -> rx.Component:
-    return rx.table.row(
-        rx.table.cell(rx.badge(f"#{msg.order_id}", color_scheme="violet", variant="outline", size="1")),
-        rx.table.cell(rx.text(msg.username, weight="bold", color="#fafafa", size="2")),
-        rx.table.cell(rx.text(msg.content, color="#a1a1aa", size="2")),
-        rx.table.cell(rx.text(msg.created_at, color="#71717a", size="1")),
-        rx.table.cell(
-            rx.cond(
-                msg.reply != "",
-                rx.vstack(
-                    rx.text(msg.reply, color="#4ade80", size="1"),
-                    rx.text(f"Sent: {msg.replied_at}", size="1", color="#71717a"),
-                    spacing="0",
-                ),
-                rx.text("No reply yet", color="#71717a", size="1", font_style="italic")
-            )
+def admin_chat_list_item(thread: Dict[str, str]) -> rx.Component:
+    return rx.hstack(
+        rx.center(
+            rx.icon("user", size=24, color="#a78bfa"),
+            width="50px", height="50px",
+            bg="rgba(139, 92, 246, 0.15)",
+            border_radius="full",
+            flex_shrink="0",
         ),
-        rx.table.cell(
-            rx.button(
-                rx.icon("reply", size=13),
-                "Reply",
-                on_click=lambda: AppState.open_reply_modal(msg.id, msg.reply),
-                size="1",
-                variant="soft",
-                color_scheme="violet",
-                cursor="pointer",
-            )
+        rx.vstack(
+            rx.hstack(
+                rx.text(thread["username"], weight="bold", size="2", color="#fafafa"),
+                rx.badge(f"Order #{thread['order_id']}", color_scheme="violet", variant="outline", size="1"),
+                rx.spacer(),
+                rx.text(thread["created_at"].to(str)[:10], size="1", color="#71717a"),
+                width="100%",
+                align="center",
+            ),
+            rx.text(thread["content"].to(str), size="2", color="#a1a1aa", no_of_lines=1),
+            spacing="1",
+            width="100%",
         ),
+        on_click=lambda: AppState.set_active_admin_chat(thread["order_id"].to(int)),
+        cursor="pointer",
+        padding="1em",
+        width="100%",
+        border_bottom="1px solid rgba(139, 92, 246, 0.1)",
+        _hover={"bg": "rgba(139, 92, 246, 0.05)"},
         align="center",
+        spacing="4",
     )
 
-def reply_dialog() -> rx.Component:
-    return rx.dialog.root(
-        rx.dialog.content(
-            rx.vstack(
-                rx.hstack(
-                    rx.center(
-                        rx.icon("reply", size=20, color="#09090b"),
-                        bg="linear-gradient(135deg, #8b5cf6, #7c3aed)",
-                        padding="0.6em",
-                        border_radius="10px",
+def admin_chat_detail_view() -> rx.Component:
+    active_thread = rx.foreach(
+        AppState.admin_chat_threads,
+        lambda t: rx.cond(
+            t["order_id"].to(int) == AppState.active_admin_chat_id,
+            t["username"],
+            ""
+        )
+    )
+
+    return rx.vstack(
+        # Header
+        rx.hstack(
+            rx.icon("arrow-left", size=20, color="#a78bfa", on_click=AppState.close_active_admin_chat, cursor="pointer"),
+            rx.center(
+                rx.icon("user", size=16, color="#a78bfa"),
+                width="30px", height="30px",
+                bg="rgba(139, 92, 246, 0.15)",
+                border_radius="full",
+            ),
+            rx.text(active_thread, weight="bold", size="3", color="#fafafa"),
+            spacing="3",
+            align="center",
+            width="100%",
+            padding="1em",
+            border_bottom="1px solid rgba(139, 92, 246, 0.2)",
+            bg="rgba(24, 24, 27, 0.95)",
+        ),
+        
+        # Messages Area
+        rx.vstack(
+            rx.foreach(
+                AppState.active_admin_chat_thread,
+                lambda m: rx.vstack(
+                    rx.box(
+                        rx.text(m["content"].to(str), size="2", color="white"),
+                        padding="0.8em 1em",
+                        bg=rx.cond(m["sender"] == "admin", "#8b5cf6", "#27272a"),
+                        border_radius="16px",
+                        border_bottom_right_radius=rx.cond(m["sender"] == "admin", "4px", "16px"),
+                        border_bottom_left_radius=rx.cond(m["sender"] == "admin", "16px", "4px"),
+                        max_width="85%",
                     ),
-                    rx.vstack(
-                        rx.text("REPLY TO BUYER", size="4", weight="bold", color="#fafafa"),
-                        rx.text(f"Message ID: {AppState.reply_message_id}", size="1", color="#a1a1aa"),
-                        spacing="0",
-                        align="start",
-                    ),
-                    spacing="3",
-                    align="center",
+                    rx.text(m["time"].to(str), size="1", color="#71717a"),
                     width="100%",
-                ),
-                rx.text_area(
-                    placeholder="Type your reply here...",
-                    value=AppState.reply_content,
-                    on_change=AppState.set_reply_content,
+                    align=rx.cond(m["sender"] == "admin", "end", "start"),
+                    spacing="1",
+                    margin_bottom="1em",
+                )
+            ),
+            padding="1.5em",
+            height="400px",
+            overflow_y="auto",
+            width="100%",
+            bg="rgba(24, 24, 27, 0.7)",
+        ),
+        
+        # Input Area (Wrapped in Form for Enter key support)
+        rx.form(
+            rx.hstack(
+                rx.input(
+                    placeholder="Type a reply...",
+                    value=AppState.admin_contact_message,
+                    on_change=AppState.set_admin_contact_message, # FIXED
                     width="100%",
-                    height="120px",
-                    margin_top="1em",
                     bg="rgba(0,0,0,0.2)",
                     border="1px solid rgba(139, 92, 246, 0.3)",
-                    color="#fafafa",
+                    color="white",
                 ),
-                rx.hstack(
-                    rx.button(
-                        "Cancel",
-                        variant="soft",
-                        color_scheme="gray",
-                        on_click=AppState.close_reply_modal,
-                        cursor="pointer",
-                    ),
-                    rx.button(
-                        rx.icon("send", size=14),
-                        "SEND REPLY",
-                        on_click=AppState.submit_reply,
-                        disabled=AppState.reply_content == "",
-                        bg="linear-gradient(135deg, #8b5cf6, #7c3aed)",
-                        color="white",
-                        weight="bold",
-                        cursor="pointer",
-                    ),
-                    spacing="3",
-                    justify="end",
-                    width="100%",
-                    margin_top="1em",
+                rx.button(
+                    rx.icon("send", size=16),
+                    type="submit", # FIXED
+                    bg="#8b5cf6",
+                    color="white",
+                    cursor="pointer",
                 ),
-                spacing="2",
+                padding="1em",
                 width="100%",
+                bg="rgba(24, 24, 27, 0.95)",
+                border_top="1px solid rgba(139, 92, 246, 0.2)",
             ),
-            max_width="420px",
-            bg="rgba(24, 24, 27, 0.98)",
-            border="1px solid rgba(139, 92, 246, 0.35)",
-            border_radius="16px",
+            on_submit=AppState.send_admin_reply, # FIXED
+            width="100%",
         ),
-        open=AppState.is_reply_open,
-        on_open_change=AppState.set_is_reply_open,
+        width="100%",
+        height="550px",
+        bg="rgba(24, 24, 27, 0.7)",
+        border="1px solid rgba(139, 92, 246, 0.2)",
+        border_radius="14px",
+        overflow="hidden",
     )
 
 def admin_messages_page() -> rx.Component:
     return rx.box(
+        # ═══ AUTO SYNC MAGIC ═══
+        rx.moment(
+            date="2024-01-01",
+            interval=3000,
+            on_change=AppState.load_data,
+            style={"display": "none"},
+        ),
+        
         navbar("messages"),
         rx.vstack(
             rx.hstack(
@@ -128,30 +162,49 @@ def admin_messages_page() -> rx.Component:
                 ),
                 width="100%",
                 align="end",
+                margin_bottom="2em",
             ),
-            rx.box(
-                rx.table.root(
-                    rx.table.header(
-                        rx.table.row(
-                            rx.table.column_header_cell("Order ID"),
-                            rx.table.column_header_cell("Customer"),
-                            rx.table.column_header_cell("Message"),
-                            rx.table.column_header_cell("Received At"),
-                            rx.table.column_header_cell("Admin Reply"),
-                            rx.table.column_header_cell("Action"),
-                        )
+            
+            # ═══ CHAT INTERFACE ═══
+            rx.cond(
+                AppState.active_admin_chat_id > 0,
+                admin_chat_detail_view(),
+                rx.box(
+                    rx.cond(
+                        AppState.admin_chat_threads.length() > 0,
+                        rx.vstack(
+                            rx.foreach(
+                                AppState.admin_chat_threads,
+                                lambda thread: admin_chat_list_item(thread)
+                            ),
+                            width="100%",
+                            spacing="0",
+                        ),
+                        rx.center(
+                            rx.vstack(
+                                rx.center(
+                                    rx.icon("mail-open", size=40, color="#71717a"),
+                                    bg="rgba(139, 92, 246, 0.12)",
+                                    padding="1.2em",
+                                    border_radius="full",
+                                ),
+                                rx.heading("NO MESSAGES", size="5", weight="bold", color="#a1a1aa"), 
+                                rx.text("No customer messages yet.", size="2", color="#71717a"),
+                                align="center",
+                                spacing="2",
+                            ),
+                            padding_y="5em",
+                            width="100%",
+                        ),
                     ),
-                    rx.table.body(rx.foreach(AppState.all_messages, message_row)),
                     width="100%",
-                    variant="surface",
+                    bg="rgba(24, 24, 27, 0.7)",
+                    border="1px solid rgba(139, 92, 246, 0.2)",
+                    border_radius="14px",
+                    overflow="hidden",
                 ),
-                padding="1.5em",
-                bg="rgba(24, 24, 27, 0.7)",
-                border="1px solid rgba(139, 92, 246, 0.25)",
-                border_radius="14px",
-                width="100%",
             ),
-            reply_dialog(),
+            
             max_width="100%",
             padding_x="4em",
             margin="0 auto",

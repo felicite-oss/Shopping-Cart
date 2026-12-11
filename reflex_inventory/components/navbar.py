@@ -51,21 +51,14 @@ def _level_ring() -> rx.Component:
 def navbar(active_page: str = "") -> rx.Component:
     return rx.box(
         rx.hstack(
-            # Brand with icon
+            # Brand with LOGO image
             rx.hstack(
-                rx.center(
-                    rx.icon("apple", size=20, color="#09090b"),
-                    bg="linear-gradient(135deg, #c4b5fd, #7c3aed)",
-                    padding="0.5em",
-                    border_radius="10px",
-                    box_shadow="0 0 20px rgba(139, 92, 246, 0.5)",
-                ),
-                rx.heading(
-                    "FRUITiE",
-                    size="4",
-                    weight="bold",
-                    letter_spacing="0.08em",
-                    color="#fafafa",
+                # ═══ FIXED THE EXTENSION TO .png ═══
+                rx.image(
+                    src="/LOGODASH.png", 
+                    height="65px", 
+                    width="auto",
+                    object_fit="contain"
                 ),
                 spacing="2",
                 align="center",
@@ -128,7 +121,7 @@ def navbar(active_page: str = "") -> rx.Component:
             width="100%",
             max_width="100%",
             padding_x="4em",
-            padding_y="0.85em",
+            height="75px", # ═══ FIXED HEADER HEIGHT ═══
             margin="0 auto",
             align="center",
         ),

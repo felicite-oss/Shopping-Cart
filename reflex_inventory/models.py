@@ -11,6 +11,7 @@ class Product(rx.Model, table=True):
     description: str
     price: float
     stock: int
+    image_url: str = ""  # <--- ADDED THIS LINE
     is_archived: bool = False
     status_tag: str = "Normal"
 
@@ -24,12 +25,10 @@ class Order(rx.Model, table=True):
     shipping_phone: str = ""
     payment_method: str = ""
     items_json: str = "[]"
-    
-    status: str = "To Pay"  # To Pay, To Ship, To Receive, Complete, Cancelled
+    status: str = "To Pay"
     rating: int = 0
     cancellation_details: str = ""
 
-# ═══ UPDATED: Message Model with Reply fields ═══
 class Message(rx.Model, table=True):
     order_id: int
     username: str
@@ -37,3 +36,10 @@ class Message(rx.Model, table=True):
     created_at: str
     reply: str = ""
     replied_at: str = ""
+
+class Notification(rx.Model, table=True):
+    username: str
+    title: str
+    content: str
+    created_at: str
+    is_read: bool = False

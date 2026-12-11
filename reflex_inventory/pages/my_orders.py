@@ -42,7 +42,6 @@ def rate_dialog() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.content(
             rx.vstack(
-                # Header
                 rx.hstack(
                     rx.center(
                         rx.icon("star", size=20, color="#09090b"),
@@ -61,8 +60,6 @@ def rate_dialog() -> rx.Component:
                     align="center",
                     width="100%",
                 ),
-
-                # Star selector
                 rx.hstack(
                     rx.foreach(
                         range(5),
@@ -82,8 +79,6 @@ def rate_dialog() -> rx.Component:
                     width="100%",
                     padding_y="1.2em",
                 ),
-
-                # Caption
                 rx.text(
                     rx.cond(
                         AppState.rating_value == 0, "Select a rating",
@@ -104,8 +99,6 @@ def rate_dialog() -> rx.Component:
                     text_align="center",
                     width="100%",
                 ),
-
-                # Actions
                 rx.hstack(
                     rx.button(
                         "Cancel",
@@ -143,12 +136,10 @@ def rate_dialog() -> rx.Component:
     )
 
 
-# ═══ NEW: Contact Seller Popup ═══
 def contact_dialog() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.content(
             rx.vstack(
-                # Header
                 rx.hstack(
                     rx.center(
                         rx.icon("message-square", size=20, color="#09090b"),
@@ -167,8 +158,6 @@ def contact_dialog() -> rx.Component:
                     align="center",
                     width="100%",
                 ),
-
-                # Text area
                 rx.text_area(
                     placeholder="Type your message here...",
                     value=AppState.contact_message,
@@ -181,8 +170,6 @@ def contact_dialog() -> rx.Component:
                     color="#fafafa",
                     _focus={"border_color": "#8b5cf6", "box_shadow": "0 0 0 1px #8b5cf6"},
                 ),
-
-                # Actions
                 rx.hstack(
                     rx.button(
                         "Cancel",
@@ -218,211 +205,167 @@ def contact_dialog() -> rx.Component:
         open=AppState.is_contact_open,
         on_open_change=AppState.set_is_contact_open,
     )
-# ══════════════════════════════════
 
 
-def order_card(order: Dict[str, Any]) -> rx.Component:
-    return rx.box(
-        rx.vstack(
-            # Top Header Row
-            rx.hstack(
-                rx.hstack(
-                    rx.icon("store", size=16, color="#a78bfa"),
-                    rx.text("FRUITiE Official Store", weight="bold", size="2", color="#fafafa"),
-                    spacing="2",
-                    align="center",
-                ),
-                rx.spacer(),
-                rx.vstack(
-                    rx.hstack(
-                        rx.badge(
-                            order["status"],
-                            color_scheme=rx.cond(
-                                order["status"] == "To Pay", "orange",
-                                rx.cond(
-                                    order["status"] == "To Ship", "blue",
-                                    rx.cond(
-                                        order["status"] == "To Receive", "violet",
-                                        rx.cond(order["status"] == "Cancelled", "red", "green")
-                                    )
-                                )
-                            ),
-                            variant="solid",
-                            size="1",
-                            radius="full"
-                        ),
-                        rx.text(f"Order #{order['id']} | {order['created_at']}", size="1", color="#71717a"),
-                        spacing="3",
-                        align="center",
-                    ),
-                    rx.cond(order["rating"].to(int) > 0, rating_stars(order["rating"])),
-                    rx.text(
-                        order["payment_status"],
-                        size="1",
-                        color=rx.cond((order["status"] != "To Pay") & (order["status"] != "Cancelled"), "#4ade80", "#a1a1aa"),
-                        weight="bold"
-                    ),
-                    align="end",
-                    spacing="1",
-                ),
-                width="100%",
+def order_row(order: Dict[str, Any]) -> rx.Component:
+    return rx.table.row(
+        # 1. Order Info
+        rx.table.cell(
+            rx.vstack(
+                rx.badge(f"#{order['id']}", color_scheme="violet", variant="outline", size="1"),
+                rx.text(order['created_at'], size="1", color="#71717a"),
+                spacing="1",
                 align="start",
-                padding_bottom="1em",
-                border_bottom="1px solid rgba(139, 92, 246, 0.15)",
-            ),
-
-            # Cancellation Details Alert
-            rx.cond(
-                order["status"] == "Cancelled",
+            )
+        ),
+        # 2. Items
+        rx.table.cell(
+            rx.text(
+                order["items_display"],
+                size="2",
+                color="#fafafa",
+                white_space="pre-wrap",
+                font_family="'JetBrains Mono', monospace",
+            )
+        ),
+        # 3. Shipping Details
+        rx.table.cell(
+            rx.vstack(
                 rx.hstack(
-                    rx.icon("info", size=14, color="#f87171"),
-                    rx.text(order["cancellation_details"], size="1", color="#f87171", weight="medium"),
-                    spacing="2",
-                    align="center",
-                    width="100%",
-                    padding_y="0.5em",
-                )
-            ),
-
-            # Items List Card
-            rx.box(
-                rx.hstack(
-                    rx.center(
-                        rx.icon("package", size=24, color="#a78bfa"),
-                        width="60px", height="60px",
-                        bg="rgba(139, 92, 246, 0.1)",
-                        border_radius="8px",
-                        flex_shrink="0",
-                    ),
-                    rx.text(
-                        order["items_display"],
-                        size="2",
-                        color="#fafafa",
-                        white_space="pre-wrap",
-                        font_family="'JetBrains Mono', monospace",
-                        margin_left="1em",
-                    ),
-                    width="100%",
-                    align="center",
-                ),
-                width="100%",
-                padding="1em",
-                bg="rgba(0, 0, 0, 0.2)",
-                border="1px solid rgba(139, 92, 246, 0.1)",
-                border_radius="10px",
-                margin_y="1em",
-            ),
-
-            # Bottom Footer Row
-            rx.hstack(
-                rx.vstack(
-                    rx.hstack(
-                        rx.icon("map-pin", size=14, color="#71717a"),
-                        rx.text(f"{order['shipping_name']} - {order['shipping_address']}", size="1", color="#71717a"),
-                        spacing="2",
-                        align="center",
-                    ),
-                    rx.hstack(
-                        rx.icon("phone", size=14, color="#71717a"),
-                        rx.text(order["shipping_phone"], size="1", color="#71717a"),
-                        spacing="2",
-                        align="center",
-                    ),
+                    rx.icon("map-pin", size=12, color="#71717a"),
+                    rx.text(f"{order['shipping_name']}", size="1", color="#a1a1aa", weight="bold"),
                     spacing="1",
-                    align="start",
+                    align="center",
                 ),
-                rx.spacer(),
-                rx.vstack(
-                    rx.hstack(
-                        rx.text("Order Total:", size="2", color="#a1a1aa"),
-                        rx.text(f"${order['total_price']}", weight="bold", size="4", color="#4ade80"),
-                        spacing="2",
-                        align="center",
-                    ),
-                    rx.hstack(
-                        # Cancel Button
-                        rx.cond(
-                            (order["status"] != "Complete") & (order["status"] != "Cancelled"),
-                            rx.button(
-                                "Cancel Order",
-                                variant="outline",
-                                color_scheme="red",
-                                size="2",
-                                on_click=lambda: AppState.cancel_order(order["id"]),
-                                cursor="pointer",
-                            ),
-                        ),
-                        # Primary Action Button
-                        rx.cond(
-                            order["status"] == "Cancelled",
-                            rx.button(
-                                "Buy Again",
-                                size="2",
-                                variant="soft",
-                                color_scheme="gray",
-                                cursor="pointer",
-                                on_click=lambda: AppState.buy_again(order["id"]),
-                            ),
+                rx.text(order['shipping_address'], size="1", color="#71717a"),
+                rx.hstack(
+                    rx.icon("phone", size=12, color="#71717a"),
+                    rx.text(order["shipping_phone"], size="1", color="#71717a"),
+                    spacing="1",
+                    align="center",
+                ),
+                spacing="1",
+                align="start",
+            )
+        ),
+        # 4. Status, Payment & Rating
+        rx.table.cell(
+            rx.vstack(
+                rx.hstack(
+                    rx.badge(
+                        order["status"],
+                        color_scheme=rx.cond(
+                            order["status"] == "To Pay", "orange",
                             rx.cond(
-                                order["status"] == "To Pay",
-                                rx.fragment(), 
+                                order["status"] == "To Ship", "blue",
                                 rx.cond(
-                                    order["status"] == "To Receive",
-                                    rx.button(
-                                        "Rate Product",
-                                        size="2",
-                                        bg="linear-gradient(135deg, #f59e0b, #d97706)",
-                                        color="white",
-                                        weight="bold",
-                                        cursor="pointer",
-                                        on_click=lambda: AppState.open_rate_modal(order["id"]),
-                                    ),
-                                    rx.cond(
-                                        order["status"] == "Complete",
-                                        rx.button(
-                                            "Buy Again",
-                                            size="2",
-                                            variant="soft",
-                                            color_scheme="green",
-                                            cursor="pointer",
-                                            on_click=lambda: AppState.buy_again(order["id"]),
-                                        ),
-                                        # ═══ WIRED UP CONTACT SELLER BUTTON ═══
-                                        rx.button(
-                                            "Contact Seller", 
-                                            size="2", 
-                                            variant="soft", 
-                                            color_scheme="violet", 
-                                            cursor="pointer",
-                                            on_click=lambda: AppState.open_contact_modal(order["id"])
-                                        )
-                                    )
+                                    order["status"] == "To Receive", "violet",
+                                    rx.cond(order["status"] == "Cancelled", "red", "green")
                                 )
                             )
                         ),
-                        spacing="3",
-                        justify="end",
-                        margin_top="0.5em",
+                        variant="solid",
+                        size="1",
+                        radius="full"
                     ),
-                    align="end",
+                    rx.cond(order["rating"].to(int) > 0, rating_stars(order["rating"])),
+                    spacing="2",
+                    align="center",
                 ),
-                width="100%",
-                align="end",
-            ),
-            width="100%",
-            spacing="0",
+                rx.text(
+                    order["payment_status"],
+                    size="1",
+                    color=rx.cond((order["status"] != "To Pay") & (order["status"] != "Cancelled"), "#4ade80", "#a1a1aa"),
+                    weight="bold"
+                ),
+                rx.cond(
+                    order["status"] == "Cancelled",
+                    rx.text(order["cancellation_details"], size="1", color="#f87171", weight="medium", margin_top="0.2em"),
+                ),
+                spacing="1",
+                align="start",
+            )
         ),
-        padding="1.5em",
-        bg="rgba(24, 24, 27, 0.7)",
-        border="1px solid rgba(139, 92, 246, 0.25)",
-        border_radius="14px",
-        width="100%",
-        margin_bottom="1em",
+        # 5. Total Price (FIXED HERE: Removed the extra ₱)
+        rx.table.cell(
+            rx.text(order['total_price'], weight="bold", size="3", color="#4ade80")
+        ),
+        # 6. Actions
+        rx.table.cell(
+            rx.hstack(
+                # ═══ "To Pay" -> Cancel ═══
+                rx.cond(
+                    order["status"] == "To Pay",
+                    rx.button(
+                        "Cancel",
+                        variant="outline",
+                        color_scheme="red",
+                        size="1",
+                        on_click=lambda: AppState.open_cancel_modal(order["id"]),
+                        cursor="pointer",
+                    ),
+                ),
+                
+                # ═══ "To Ship" & "To Receive" -> Message ═══
+                rx.cond(
+                    (order["status"] == "To Ship") | (order["status"] == "To Receive"),
+                    rx.button(
+                        rx.icon("message-square", size=14),
+                        "Message",
+                        variant="soft",
+                        color_scheme="violet",
+                        size="1",
+                        on_click=lambda: AppState.open_contact_modal(order["id"]),
+                        cursor="pointer",
+                    ),
+                ),
+
+                # ═══ "To Receive" -> Rate ═══
+                rx.cond(
+                    order["status"] == "To Receive",
+                    rx.button(
+                        "Rate",
+                        size="1",
+                        bg="linear-gradient(135deg, #f59e0b, #d97706)",
+                        color="white",
+                        weight="bold",
+                        cursor="pointer",
+                        on_click=lambda: AppState.open_rate_modal(order["id"]),
+                    ),
+                ),
+
+                # ═══ "Complete" or "Cancelled" -> Buy Again ═══
+                rx.cond(
+                    (order["status"] == "Complete") | (order["status"] == "Cancelled"),
+                    rx.button(
+                        "Buy Again",
+                        size="1",
+                        variant="soft",
+                        color_scheme=rx.cond(order["status"] == "Complete", "green", "gray"),
+                        cursor="pointer",
+                        on_click=lambda: AppState.buy_again(order["id"]),
+                    ),
+                ),
+                
+                spacing="2",
+                justify="end",
+                width="100%",
+            )
+        ),
+        align="center",
     )
 
 
 def my_orders_page() -> rx.Component:
     return rx.box(
+        # ═══ AUTO SYNC MAGIC ═══
+        rx.moment(
+            date="2024-01-01",
+            interval=3000,
+            on_change=AppState.load_data,
+            style={"display": "none"},
+        ),
+        
         navbar("my_orders"),
         rx.vstack(
             # Header
@@ -472,16 +415,73 @@ def my_orders_page() -> rx.Component:
                 margin_bottom="1.5em",
             ),
 
-            # Orders List
+            # Orders List (Table Layout with Pagination)
             rx.cond(
                 AppState.my_orders_with_items.length() > 0,
-                rx.vstack(
-                    rx.foreach(
-                        AppState.my_orders_with_items,
-                        lambda order: order_card(order)
+                rx.box(
+                    rx.vstack(
+                        rx.table.root(
+                            rx.table.header(
+                                rx.table.row(
+                                    rx.table.column_header_cell("Order Info"),
+                                    rx.table.column_header_cell("Items"),
+                                    rx.table.column_header_cell("Shipping Details"),
+                                    rx.table.column_header_cell("Status / Payment"),
+                                    rx.table.column_header_cell("Total"),
+                                    rx.table.column_header_cell("Actions", text_align="right"),
+                                )
+                            ),
+                            rx.table.body(
+                                rx.foreach(
+                                    AppState.paginated_my_orders,
+                                    lambda order: order_row(order)
+                                )
+                            ),
+                            width="100%",
+                            variant="surface",
+                        ),
+                        # ═══ PAGINATION CONTROLS ═══
+                        rx.hstack(
+                            rx.button(
+                                rx.icon("chevron-left", size=16),
+                                "Previous",
+                                on_click=AppState.prev_page,
+                                disabled=AppState.current_page == 1,
+                                variant="soft",
+                                color_scheme="violet",
+                                size="2",
+                                cursor=rx.cond(AppState.current_page == 1, "not-allowed", "pointer"),
+                            ),
+                            rx.text(
+                                f"Page {AppState.current_page} of {AppState.total_pages}",
+                                size="2",
+                                color="#a1a1aa",
+                                weight="medium",
+                            ),
+                            rx.button(
+                                "Next",
+                                rx.icon("chevron-right", size=16),
+                                on_click=AppState.next_page,
+                                disabled=AppState.current_page >= AppState.total_pages,
+                                variant="soft",
+                                color_scheme="violet",
+                                size="2",
+                                cursor=rx.cond(AppState.current_page >= AppState.total_pages, "not-allowed", "pointer"),
+                            ),
+                            width="100%",
+                            justify="between",
+                            align="center",
+                            margin_top="1em",
+                            padding_x="1em",
+                        ),
+                        width="100%",
+                        spacing="4",
                     ),
+                    padding="1.5em",
+                    bg="rgba(24, 24, 27, 0.7)",
+                    border="1px solid rgba(139, 92, 246, 0.25)",
+                    border_radius="14px",
                     width="100%",
-                    spacing="4",
                 ),
                 rx.center(
                     rx.vstack(
@@ -514,9 +514,44 @@ def my_orders_page() -> rx.Component:
                 ),
             ),
 
-            # Render both popups here
             rate_dialog(),
             contact_dialog(),
+            
+            # ═══ CANCEL CONFIRMATION DIALOG ═══
+            rx.alert_dialog.root(
+                rx.alert_dialog.content(
+                    rx.alert_dialog.title("Cancel Order"),
+                    rx.alert_dialog.description(
+                        "Are you sure you want to cancel this order? This action cannot be undone.",
+                        size="2",
+                    ),
+                    rx.hstack(
+                        rx.alert_dialog.cancel(
+                            rx.button(
+                                "No, Keep Order", 
+                                variant="soft", 
+                                color_scheme="gray", 
+                                cursor="pointer",
+                                on_click=AppState.close_cancel_modal
+                            )
+                        ),
+                        rx.alert_dialog.action(
+                            rx.button(
+                                "Yes, Cancel Order", 
+                                color_scheme="red", 
+                                on_click=AppState.cancel_order, 
+                                cursor="pointer"
+                            )
+                        ),
+                        spacing="3",
+                        justify="end",
+                        margin_top="1.2em",
+                    ),
+                ),
+                open=AppState.is_cancel_open,
+                on_open_change=AppState.close_cancel_modal,
+            ),
+            # ═══ END CANCEL DIALOG ═══
 
             max_width="100%",
             padding_x="4em",

@@ -71,14 +71,18 @@ def login_page() -> rx.Component:
 
             # --- MAIN LOGIN CARD ---
             rx.vstack(
-                # Icon
+                # ═══ FIXED HEIGHT WRAPPER FOR LOGO ═══
                 rx.center(
-                    rx.icon("apple", size=30, color="#09090b"),
-                    bg="linear-gradient(135deg, #c4b5fd, #7c3aed)",
-                    padding="0.85em",
-                    border_radius="14px",
-                    box_shadow="0 0 30px rgba(139, 92, 246, 0.6)",
+                    rx.image(
+                        src="/LOGO.png",
+                        height="250px",  # You can adjust this freely
+                        width="auto",
+                        object_fit="contain",
+                    ),
+                    height="110px", # This reserves the space so the card doesn't move
+                    width="100%",
                 ),
+                
                 rx.vstack(
                     rx.heading("FRUITiE", size="7", weight="bold", letter_spacing="0.08em", color="#fafafa"),
                     rx.text(

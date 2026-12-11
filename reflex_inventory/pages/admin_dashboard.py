@@ -42,9 +42,15 @@ def xp_stat_card(title: str, value, icon_name: str, color: str, tag: str = "") -
 
 def admin_dashboard_page() -> rx.Component:
     return rx.box(
+       rx.moment(
+    date="2024-01-01",
+    interval=3000,
+    on_change=AppState.load_data,
+    style={"display": "none"},
+),
+        
         navbar("dashboard"),
         rx.vstack(
-            # Hero header
             rx.hstack(
                 rx.vstack(
                     rx.hstack(
@@ -72,22 +78,23 @@ def admin_dashboard_page() -> rx.Component:
             # KPI grid
             rx.grid(
                 xp_stat_card("Total Fruits", AppState.total_products_count, "apple", "violet", "INV"),
-                xp_stat_card("Low Stock", AppState.low_stock_count, "zap", "red", "WARN"),
+                xp_stat_card("Low Stock", AppState.low_stock_count, "zap", "orange", "WARN"),
+                xp_stat_card("Out of Stock", AppState.out_of_stock_count, "package-x", "gray", "OOS"), # NEW
                 xp_stat_card("Total Orders", AppState.total_orders_count, "shopping-basket", "blue", "ORD"),
-                xp_stat_card("Revenue", f"${AppState.total_revenue}", "gem", "green", "REV"),
-                columns=rx.breakpoints(initial="1", sm="2", lg="4"),
+                xp_stat_card("Revenue", f"₱{AppState.total_revenue}", "gem", "green", "REV"),
+                columns=rx.breakpoints(initial="1", sm="2", lg="5"), # Changed to 5
                 spacing="4",
                 width="100%",
             ),
             # Split panels
             rx.grid(
-                # Low stock — "Danger Zone"
+                # Stock Alerts (Low & Out of Stock combined visually)
                 rx.box(
                     rx.vstack(
                         rx.hstack(
                             rx.hstack(
                                 rx.icon("triangle-alert", size=18, color="#f87171"),
-                                rx.heading("LOW STOCK ALERTS", size="4", weight="bold", letter_spacing="0.05em"),
+                                rx.heading("STOCK ALERTS", size="4", weight="bold", letter_spacing="0.05em"),
                                 spacing="2",
                                 align="center",
                             ),
@@ -103,25 +110,66 @@ def admin_dashboard_page() -> rx.Component:
                             align="center",
                         ),
                         rx.box(height="1px", width="100%", bg="rgba(139, 92, 246, 0.25)"),
+                        
+                        # Out of Stock Section
                         rx.cond(
-                            AppState.low_stock_products.length() > 0,
-                            rx.foreach(
-                                AppState.low_stock_products,
-                                lambda p: rx.hstack(
-                                    rx.hstack(
-                                        rx.icon("zap", size=13, color="#f87171"),
-                                        rx.text(p.name, weight="bold", size="2", color="#fafafa"),
-                                        spacing="2",
-                                        align="center",
+                            AppState.out_of_stock_count > 0,
+                            rx.vstack(
+                                rx.text("OUT OF STOCK", size="1", color="#a1a1aa", weight="bold", margin_top="0.5em"),
+                                rx.foreach(
+                                    AppState.out_of_stock_products,
+                                    lambda p: rx.hstack(
+                                        rx.hstack(
+                                            rx.icon("package-x", size=13, color="#a1a1aa"),
+                                            rx.text(p.name, weight="bold", size="2", color="#fafafa"),
+                                            spacing="2",
+                                            align="center",
+                                        ),
+                                        rx.spacer(),
+                                        rx.badge("0 LEFT", color_scheme="gray", variant="solid", size="1", radius="full"),
+                                        width="100%",
+                                        padding_y="0.4em",
                                     ),
-                                    rx.spacer(),
-                                    rx.badge(f"{p.stock} LEFT", color_scheme="red", variant="solid", size="1", radius="full"),
-                                    width="100%",
-                                    padding_y="0.4em",
                                 ),
+                                width="100%",
+                                align="start",
+                                spacing="1",
                             ),
+                            rx.text("No out of stock items.", size="2", color="#4ade80"),
+                        ),
+
+                        # Low Stock Section
+                        rx.cond(
+                            AppState.low_stock_count > 0,
+                            rx.vstack(
+                                rx.text("LOW STOCK", size="1", color="#a1a1aa", weight="bold", margin_top="0.5em"),
+                                rx.foreach(
+                                    AppState.low_stock_products,
+                                    lambda p: rx.hstack(
+                                        rx.hstack(
+                                            rx.icon("zap", size=13, color="#f87171"),
+                                            rx.text(p.name, weight="bold", size="2", color="#fafafa"),
+                                            spacing="2",
+                                            align="center",
+                                        ),
+                                        rx.spacer(),
+                                        rx.badge(f"{p.stock} LEFT", color_scheme="red", variant="solid", size="1", radius="full"),
+                                        width="100%",
+                                        padding_y="0.4em",
+                                    ),
+                                ),
+                                width="100%",
+                                align="start",
+                                spacing="1",
+                            ),
+                            rx.fragment(),
+                        ),
+                        
+                        rx.cond(
+                            (AppState.out_of_stock_count == 0) & (AppState.low_stock_count == 0),
                             rx.text("All fruits are well stocked.", size="2", color="#4ade80"),
                         ),
+                        
                         spacing="3",
                         width="100%",
                     ),
@@ -166,7 +214,7 @@ def admin_dashboard_page() -> rx.Component:
                                     spacing="0",
                                 ),
                                 rx.spacer(),
-                                rx.text(f"+${o.total_price:.2f}", weight="bold", color="#4ade80", size="3"),
+                                rx.text(f"+₱{o.total_price:.2f}", weight="bold", color="#4ade80", size="3"),
                                 width="100%",
                                 padding_y="0.4em",
                             ),
@@ -183,11 +231,11 @@ def admin_dashboard_page() -> rx.Component:
                 spacing="4",
                 width="100%",
             ),
-            max_width="100%",     # <--- CHANGED to stretch
-            padding_x="4em",      # <--- CHANGED horizontal padding
+            max_width="100%",
+            padding_x="4em",
             margin="0 auto",
             padding_y="2em",
-            spacing="6",    
+            spacing="6",
             width="100%",
         ),
         min_height="100vh",

@@ -91,7 +91,8 @@ def product_row(product: Product) -> rx.Component:
                     size="1",
                     color_scheme="red",
                     variant="ghost",
-                    on_click=lambda: AppState.delete_product(product.id),
+                    # FIXED: Using the correct function from your state
+                    on_click=lambda: AppState.prompt_delete(product.id, product.name),
                     cursor="pointer",
                 ),
                 spacing="2",
@@ -114,7 +115,13 @@ def order_row(order: Order) -> rx.Component:
 
 def admin_page() -> rx.Component:
     return rx.box(
-        navbar("StockFlow Admin", "Inventory & Order Management"),
+        # ═══ AUTO SYNC MAGIC ═══
+        # This updates the data every 3 seconds automatically without page refresh
+        rx.timer(interval=3000, on_tick=AppState.load_data),
+        
+        # FIXED: Matches your navbar component signature
+        navbar("dashboard"), 
+        
         rx.vstack(
             # --- KPI Summary Cards ---
             rx.grid(
@@ -138,7 +145,7 @@ def admin_page() -> rx.Component:
                         rx.button(
                             rx.icon("refresh-cw", size=15),
                             "Sync Live Data",
-                            on_click=AppState.load_data,
+                            on_click=AppState.load_data, # Manual sync still works
                             variant="outline",
                             size="2",
                             cursor="pointer",
@@ -308,6 +315,31 @@ def admin_page() -> rx.Component:
                 open=AppState.is_edit_open,
                 on_open_change=AppState.set_is_edit_open,
             ),
+            
+            # --- Delete Confirmation Dialog (NEW) ---
+            rx.alert_dialog.root(
+                rx.alert_dialog.content(
+                    rx.alert_dialog.title("Delete Product"),
+                    rx.alert_dialog.description(
+                        f"Are you sure you want to permanently delete '{AppState.delete_target_name}'? This action cannot be undone.",
+                        size="2",
+                    ),
+                    rx.hstack(
+                        rx.alert_dialog.cancel(
+                            rx.button("Cancel", variant="soft", color_scheme="gray", on_click=lambda: AppState.set_is_delete_open(False))
+                        ),
+                        rx.alert_dialog.action(
+                            rx.button("Delete", color_scheme="red", on_click=AppState.confirm_delete)
+                        ),
+                        spacing="3",
+                        justify="end",
+                        margin_top="1.2em",
+                    ),
+                ),
+                open=AppState.is_delete_open,
+                on_open_change=AppState.set_is_delete_open,
+            ),
+            
             max_width="1360px",
             margin="0 auto",
             padding="2em",
