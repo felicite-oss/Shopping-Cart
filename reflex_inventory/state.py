@@ -796,9 +796,9 @@ class AppState(rx.State):
         role = "user"
         name = ""
 
-        if email == "admin@gmail.com" and pwd == "":
+        if email == "admin@gmail.com" and pwd == "admin123":
             is_valid, role, name = True, "admin", "Admin"
-        elif email == "customer@gmail.com" and pwd == "":
+        elif email == "customer@gmail.com" and pwd == "user12345":
             is_valid, role, name = True, "user", "Customer"
         else:
             db_password_hash = None
@@ -904,8 +904,8 @@ class AppState(rx.State):
         self.is_authenticated = False
         self.role = ""
         self.username = ""
-        self.cart = {}
-        self.selected_cart_ids = []
+        # REMOVED: self.cart = {} 
+        # REMOVED: self.selected_cart_ids = []
         self.last_order_message = ""
         self.login_success = ""
         return rx.redirect("/login")
@@ -1453,6 +1453,18 @@ class AppState(rx.State):
         yield
         yield rx.toast.success("Thank you for your rating!")
 
+    # ═══ NEW: Mark Order as Received ═══
+    async def mark_as_received(self, order_id: int):
+        async with rx.asession() as session:
+            order = await session.get(Order, order_id)
+            if order:
+                order.status = "To Rate"
+                session.add(order)
+                await session.commit()
+        await self._load_data_internal()
+        yield
+        yield rx.toast.success("Order received! You can now rate it.")
+
     # ═══ UPDATED: cancel_order now uses the state variable ═══
     async def cancel_order(self):
         if self.cancel_order_id == 0:
@@ -1522,7 +1534,7 @@ class AppState(rx.State):
             if tab == "All":
                 show = True
             elif tab == "To Rate":
-                show = (order.status == "To Receive") and (order.rating == 0)
+                show = (order.status == "To Rate") and (order.rating == 0) # <-- UPDATED to "To Rate"
             else:
                 show = tab == order.status
             if show:

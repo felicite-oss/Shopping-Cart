@@ -91,7 +91,7 @@ def chat_list_item(thread: Dict[str, Any]) -> rx.Component:
             rx.hstack(
                 rx.text("FRUITiE Official Store", weight="bold", size="2", color="#fafafa"),
                 rx.spacer(),
-                rx.text(thread["created_at"].to(str)[:10], size="1", color="#71717a"),
+                rx.text(thread["created_at"].to_string()[:10], size="1", color="#71717a"), # ═══ FIXED ═══
                 width="100%",
             ),
             rx.text(thread["content"].to(str), size="2", color="#a1a1aa", no_of_lines=1),

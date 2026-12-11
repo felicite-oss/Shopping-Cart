@@ -42,12 +42,12 @@ def xp_stat_card(title: str, value, icon_name: str, color: str, tag: str = "") -
 
 def admin_dashboard_page() -> rx.Component:
     return rx.box(
-       rx.moment(
-    date="2024-01-01",
-    interval=3000,
-    on_change=AppState.load_data,
-    style={"display": "none"},
-),
+        rx.moment(
+            date="2024-01-01",
+            interval=3000,
+            on_change=AppState.load_data,
+            style={"display": "none"},
+        ),
         
         navbar("dashboard"),
         rx.vstack(
@@ -79,10 +79,10 @@ def admin_dashboard_page() -> rx.Component:
             rx.grid(
                 xp_stat_card("Total Fruits", AppState.total_products_count, "apple", "violet", "INV"),
                 xp_stat_card("Low Stock", AppState.low_stock_count, "zap", "orange", "WARN"),
-                xp_stat_card("Out of Stock", AppState.out_of_stock_count, "package-x", "gray", "OOS"), # NEW
+                xp_stat_card("Out of Stock", AppState.out_of_stock_count, "package-x", "gray", "OOS"),
                 xp_stat_card("Total Orders", AppState.total_orders_count, "shopping-basket", "blue", "ORD"),
                 xp_stat_card("Revenue", f"₱{AppState.total_revenue}", "gem", "green", "REV"),
-                columns=rx.breakpoints(initial="1", sm="2", lg="5"), # Changed to 5
+                columns=rx.breakpoints(initial="1", sm="2", lg="5"),
                 spacing="4",
                 width="100%",
             ),
@@ -178,7 +178,7 @@ def admin_dashboard_page() -> rx.Component:
                     border="1px solid rgba(248, 113, 113, 0.25)",
                     border_radius="14px",
                 ),
-                # Recent orders — "Recent Orders"
+                # Recent orders
                 rx.box(
                     rx.vstack(
                         rx.hstack(
@@ -214,7 +214,8 @@ def admin_dashboard_page() -> rx.Component:
                                     spacing="0",
                                 ),
                                 rx.spacer(),
-                                rx.text(f"+₱{o.total_price:.2f}", weight="bold", color="#4ade80", size="3"),
+                                # ═══ FIXED: Removed f-string formatting to avoid Var errors ═══
+                                rx.text("+₱", o.total_price.to_string(), weight="bold", color="#4ade80", size="3"),
                                 width="100%",
                                 padding_y="0.4em",
                             ),

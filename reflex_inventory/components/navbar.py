@@ -53,7 +53,6 @@ def navbar(active_page: str = "") -> rx.Component:
         rx.hstack(
             # Brand with LOGO image
             rx.hstack(
-                # ═══ FIXED THE EXTENSION TO .png ═══
                 rx.image(
                     src="/LOGODASH.png", 
                     height="65px", 
@@ -95,7 +94,6 @@ def navbar(active_page: str = "") -> rx.Component:
                         underline="none",
                     ),
                     _nav_item("My Orders", "/my-orders", "package-check", active_page == "my_orders"),
-                    # ═══ NEW: Buyer Inbox ═══
                     _nav_item("Inbox", "/my-inbox", "mail", active_page == "my_inbox"),
                     spacing="2",
                     margin_left="2em",
@@ -121,7 +119,7 @@ def navbar(active_page: str = "") -> rx.Component:
             width="100%",
             max_width="100%",
             padding_x="4em",
-            height="75px", # ═══ FIXED HEADER HEIGHT ═══
+            height="75px",
             margin="0 auto",
             align="center",
         ),
@@ -130,7 +128,7 @@ def navbar(active_page: str = "") -> rx.Component:
             rx.alert_dialog.content(
                 rx.alert_dialog.title("Confirm Logout"),
                 rx.alert_dialog.description(
-                    "Are you sure you want to log out? Your basket will be cleared.",
+                    "Are you sure you want to log out?", # Changed text since cart is no longer cleared
                     size="2",
                 ),
                 rx.hstack(

@@ -36,12 +36,13 @@ def admin_chat_list_item(thread: Dict[str, str]) -> rx.Component:
     )
 
 def admin_chat_detail_view() -> rx.Component:
-    active_thread = rx.foreach(
+    # ═══ FIXED: Safely getting the active username ═══
+    active_thread_username = rx.foreach(
         AppState.admin_chat_threads,
         lambda t: rx.cond(
             t["order_id"].to(int) == AppState.active_admin_chat_id,
-            t["username"],
-            ""
+            rx.text(t["username"], weight="bold", size="3", color="#fafafa"),
+            rx.fragment()
         )
     )
 
@@ -55,7 +56,7 @@ def admin_chat_detail_view() -> rx.Component:
                 bg="rgba(139, 92, 246, 0.15)",
                 border_radius="full",
             ),
-            rx.text(active_thread, weight="bold", size="3", color="#fafafa"),
+            active_thread_username,
             spacing="3",
             align="center",
             width="100%",
@@ -92,13 +93,13 @@ def admin_chat_detail_view() -> rx.Component:
             bg="rgba(24, 24, 27, 0.7)",
         ),
         
-        # Input Area (Wrapped in Form for Enter key support)
+        # Input Area
         rx.form(
             rx.hstack(
                 rx.input(
                     placeholder="Type a reply...",
                     value=AppState.admin_contact_message,
-                    on_change=AppState.set_admin_contact_message, # FIXED
+                    on_change=AppState.set_admin_contact_message,
                     width="100%",
                     bg="rgba(0,0,0,0.2)",
                     border="1px solid rgba(139, 92, 246, 0.3)",
@@ -106,7 +107,7 @@ def admin_chat_detail_view() -> rx.Component:
                 ),
                 rx.button(
                     rx.icon("send", size=16),
-                    type="submit", # FIXED
+                    type="submit",
                     bg="#8b5cf6",
                     color="white",
                     cursor="pointer",
@@ -116,7 +117,7 @@ def admin_chat_detail_view() -> rx.Component:
                 bg="rgba(24, 24, 27, 0.95)",
                 border_top="1px solid rgba(139, 92, 246, 0.2)",
             ),
-            on_submit=AppState.send_admin_reply, # FIXED
+            on_submit=AppState.send_admin_reply,
             width="100%",
         ),
         width="100%",
@@ -129,7 +130,6 @@ def admin_chat_detail_view() -> rx.Component:
 
 def admin_messages_page() -> rx.Component:
     return rx.box(
-        # ═══ AUTO SYNC MAGIC ═══
         rx.moment(
             date="2024-01-01",
             interval=3000,

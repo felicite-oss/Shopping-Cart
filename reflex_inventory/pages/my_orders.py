@@ -150,7 +150,7 @@ def contact_dialog() -> rx.Component:
                     ),
                     rx.vstack(
                         rx.text("CONTACT SELLER", size="4", weight="bold", color="#fafafa", letter_spacing="0.04em"),
-                        rx.text(f"Order #{AppState.contact_order_id}", size="1", color="#a1a1aa"),
+                        rx.text("Order #" + AppState.contact_order_id.to_string(), size="1", color="#a1a1aa"),
                         spacing="0",
                         align="start",
                     ),
@@ -212,7 +212,7 @@ def order_row(order: Dict[str, Any]) -> rx.Component:
         # 1. Order Info
         rx.table.cell(
             rx.vstack(
-                rx.badge(f"#{order['id']}", color_scheme="violet", variant="outline", size="1"),
+                rx.badge("#" + order['id'].to_string(), color_scheme="violet", variant="outline", size="1"),
                 rx.text(order['created_at'], size="1", color="#71717a"),
                 spacing="1",
                 align="start",
@@ -233,7 +233,7 @@ def order_row(order: Dict[str, Any]) -> rx.Component:
             rx.vstack(
                 rx.hstack(
                     rx.icon("map-pin", size=12, color="#71717a"),
-                    rx.text(f"{order['shipping_name']}", size="1", color="#a1a1aa", weight="bold"),
+                    rx.text(order['shipping_name'], size="1", color="#a1a1aa", weight="bold"),
                     spacing="1",
                     align="center",
                 ),
@@ -260,7 +260,9 @@ def order_row(order: Dict[str, Any]) -> rx.Component:
                                 order["status"] == "To Ship", "blue",
                                 rx.cond(
                                     order["status"] == "To Receive", "violet",
-                                    rx.cond(order["status"] == "Cancelled", "red", "green")
+                                    rx.cond(order["status"] == "To Rate", "amber", 
+                                        rx.cond(order["status"] == "Cancelled", "red", "green")
+                                    )
                                 )
                             )
                         ),
@@ -286,7 +288,7 @@ def order_row(order: Dict[str, Any]) -> rx.Component:
                 align="start",
             )
         ),
-        # 5. Total Price (FIXED HERE: Removed the extra ₱)
+        # 5. Total Price 
         rx.table.cell(
             rx.text(order['total_price'], weight="bold", size="3", color="#4ade80")
         ),
@@ -320,9 +322,23 @@ def order_row(order: Dict[str, Any]) -> rx.Component:
                     ),
                 ),
 
-                # ═══ "To Receive" -> Rate ═══
+                # ═══ "To Receive" -> Received ═══
                 rx.cond(
                     order["status"] == "To Receive",
+                    rx.button(
+                        "Received",
+                        size="1",
+                        bg="linear-gradient(135deg, #22c55e, #16a34a)",
+                        color="white",
+                        weight="bold",
+                        cursor="pointer",
+                        on_click=lambda: AppState.mark_as_received(order["id"]),
+                    ),
+                ),
+                
+                # ═══ "To Rate" -> Rate ═══
+                rx.cond(
+                    order["status"] == "To Rate",
                     rx.button(
                         "Rate",
                         size="1",
@@ -405,7 +421,7 @@ def my_orders_page() -> rx.Component:
                 status_tab("To Ship", "package"),
                 status_tab("To Receive", "truck"),
                 status_tab("To Rate", "star"),
-                status_tab("Complete", "circle-check"),
+                status_tab("Completed", "circle-check"),
                 status_tab("Cancelled", "circle-x"),
                 width="100%",
                 bg="rgba(24, 24, 27, 0.5)",
@@ -453,7 +469,7 @@ def my_orders_page() -> rx.Component:
                                 cursor=rx.cond(AppState.current_page == 1, "not-allowed", "pointer"),
                             ),
                             rx.text(
-                                f"Page {AppState.current_page} of {AppState.total_pages}",
+                                "Page " + AppState.current_page.to_string() + " of " + AppState.total_pages.to_string(),
                                 size="2",
                                 color="#a1a1aa",
                                 weight="medium",

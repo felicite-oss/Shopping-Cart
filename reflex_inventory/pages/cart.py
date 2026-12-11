@@ -43,7 +43,6 @@ def cart_item_row(item: dict) -> rx.Component:
             border_radius="12px",
             flex_shrink="0",
         ),
-        # ... rest of cart_item_row ...
         rx.vstack(
             rx.hstack(
                 rx.text(item["name"], weight="bold", size="3", color=rx.cond(is_oos, "#71717a", "#fafafa")),
@@ -56,7 +55,8 @@ def cart_item_row(item: dict) -> rx.Component:
                 align="center",
             ),
             rx.text(item["description"], size="1", color="#71717a"),
-            rx.text(f"{item['price']} each", size="2", color=rx.cond(is_oos, "#71717a", "#a78bfa"), weight="bold"),
+            # ═══ FIXED: Added .to_string() ═══
+            rx.text(item["price"].to_string() + " each", size="2", color=rx.cond(is_oos, "#71717a", "#a78bfa"), weight="bold"),
             spacing="1",
         ),
         rx.spacer(),
@@ -85,7 +85,7 @@ def cart_item_row(item: dict) -> rx.Component:
             align="center",
         ),
         rx.text(
-            f"{item['subtotal']}",
+            item["subtotal"].to_string(), # ═══ FIXED ═══
             weight="bold",
             size="3",
             min_width="85px",
@@ -251,7 +251,7 @@ def cart_page() -> rx.Component:
                         rx.hstack(
                             rx.text("Subtotal", size="2", color="#a1a1aa"),
                             rx.spacer(),
-                            rx.text(f"{AppState.selected_cart_total}", weight="bold", size="2", color="#fafafa", font_family="'JetBrains Mono', monospace"),
+                            rx.text(AppState.selected_cart_total, weight="bold", size="2", color="#fafafa", font_family="'JetBrains Mono', monospace"),
                             width="100%",
                         ),
                         rx.hstack(
@@ -264,13 +264,13 @@ def cart_page() -> rx.Component:
                         rx.hstack(
                             rx.text("TOTAL", weight="bold", size="3", color="#fafafa", letter_spacing="0.05em"),
                             rx.spacer(),
-                            rx.text(f"{AppState.selected_cart_total}", weight="bold", size="6", color="#a78bfa", font_family="'JetBrains Mono', monospace"),
+                            rx.text(AppState.selected_cart_total, weight="bold", size="6", color="#a78bfa", font_family="'JetBrains Mono', monospace"),
                             width="100%",
                             align="center",
                         ),
                         rx.button(
                             rx.icon("lock", size=15),
-                            f"CHECKOUT ({AppState.selected_cart_count})",
+                            "CHECKOUT (" + AppState.selected_cart_count.to_string() + ")", # ═══ FIXED ═══
                             on_click=AppState.open_checkout,
                             size="3",
                             width="100%",
@@ -325,7 +325,7 @@ def cart_page() -> rx.Component:
                                 border_radius="full",
                             ),
                             rx.heading("Order Placed Successfully!", size="6", color="#fafafa", text_align="center"),
-                            rx.text(f"Order ID: {AppState.last_order_id}", color="#a1a1aa"),
+                            rx.text("Order ID: " + AppState.last_order_id, color="#a1a1aa"), # ═══ FIXED ═══
                             rx.text("Your items are on the way. We will notify you once they are shipped.", color="#a1a1aa", text_align="center"),
                             rx.hstack(
                                 rx.button(
@@ -369,7 +369,7 @@ def cart_page() -> rx.Component:
                         AppState.checkout_step == "payment",
                         rx.vstack(
                             rx.dialog.title("Payment Gateway"),
-                            rx.text(f"Paying via {AppState.checkout_payment_method}", size="2", color="#a1a1aa"),
+                            rx.text("Paying via " + AppState.checkout_payment_method, size="2", color="#a1a1aa"), # ═══ FIXED ═══
                             
                             rx.cond(
                                 AppState.checkout_payment_method == "Credit Card",
@@ -437,7 +437,7 @@ def cart_page() -> rx.Component:
                             rx.hstack(
                                 rx.text("Total to Pay", weight="bold", size="2", color="#fafafa"),
                                 rx.spacer(),
-                                rx.text(f"{AppState.selected_cart_total}", weight="bold", size="4", color="#a78bfa"),
+                                rx.text(AppState.selected_cart_total, weight="bold", size="4", color="#a78bfa"),
                                 width="100%",
                             ),
                             
@@ -449,7 +449,7 @@ def cart_page() -> rx.Component:
                                     on_click=AppState.close_checkout
                                 ),
                                 rx.button(
-                                    f"PAY {AppState.selected_cart_total}",
+                                    "PAY " + AppState.selected_cart_total, # ═══ FIXED ═══
                                     on_click=AppState.process_payment,
                                     bg="linear-gradient(135deg, #22c55e, #16a34a)",
                                     color="white",
@@ -497,7 +497,7 @@ def cart_page() -> rx.Component:
                             rx.hstack(
                                 rx.text("Total to Pay", weight="bold", size="2", color="#fafafa"),
                                 rx.spacer(),
-                                rx.text(f"{AppState.selected_cart_total}", weight="bold", size="4", color="#a78bfa"),
+                                rx.text(AppState.selected_cart_total, weight="bold", size="4", color="#a78bfa"),
                                 width="100%",
                             ),
 

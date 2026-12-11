@@ -29,7 +29,6 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
                 
                 # ═══ Ratings and Sold Count ═══
                 rx.hstack(
-                    # Stars
                     rx.hstack(
                         rx.foreach(
                             range(5),
@@ -42,9 +41,9 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
                         ),
                         spacing="0",
                     ),
-                    rx.text(f"{item['avg_rating']} ({item['review_count']})", size="1", color="#a1a1aa"),
+                    rx.text(item["avg_rating"].to_string() + " (" + item["review_count"].to_string() + ")", size="1", color="#a1a1aa"),
                     rx.spacer(),
-                    rx.text(f"{item['total_sold']} sold", size="1", color="#4ade80", weight="medium"),
+                    rx.text(item["total_sold"].to_string() + " sold", size="1", color="#4ade80", weight="medium"),
                     width="100%",
                     align="center",
                     padding_y="0.2em",
@@ -54,7 +53,7 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
                 rx.hstack(
                     rx.vstack(
                         rx.text("PRICE", size="1", color="#71717a", weight="bold", letter_spacing="0.1em"),
-                        rx.text(f"₱{item['price']:.2f}", weight="bold", size="5", color="#fafafa", font_family="'JetBrains Mono', monospace"),
+                        rx.text("₱" + item["price"].to_string(), weight="bold", size="5", color="#fafafa", font_family="'JetBrains Mono', monospace"),
                         spacing="0",
                     ),
                     rx.spacer(),
@@ -106,6 +105,8 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
             "box_shadow": "0 14px 32px -10px rgba(139, 92, 246, 0.45)",
         },
     )
+
+# ... (add_to_cart_dialog remains the same)
 
 def add_to_cart_dialog() -> rx.Component:
     return rx.dialog.root(

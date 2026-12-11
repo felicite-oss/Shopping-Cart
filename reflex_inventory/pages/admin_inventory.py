@@ -214,11 +214,11 @@ def admin_inventory_page() -> rx.Component:
                                     text_align="center",
                                     width="100%",
                                 ),
-                                # ═══ SWITCH BUTTON ═══
+                                # ═══ FIXED: Cast to bool for rx.cond ═══
                                 rx.button(
-                                    rx.cond(item["is_available"], "Available", "Not Available"),
-                                    color_scheme=rx.cond(item["is_available"], "green", "red"),
-                                    variant=rx.cond(item["is_available"], "solid", "soft"),
+                                    rx.cond(item["is_available"].to(bool), "Available", "Not Available"),
+                                    color_scheme=rx.cond(item["is_available"].to(bool), "green", "red"),
+                                    variant=rx.cond(item["is_available"].to(bool), "solid", "soft"),
                                     size="1",
                                     width="100%",
                                     border_radius="6px",
@@ -340,20 +340,13 @@ def admin_inventory_page() -> rx.Component:
                 open=AppState.is_add_open,
                 on_open_change=AppState.set_is_add_open,
             ),
-            # Edit modal
+            # Edit modal (REMOVED the image select dropdown)
             rx.dialog.root(
                 rx.dialog.content(
                     rx.dialog.title("Edit Product"),
                     rx.vstack(
                         rx.input(value=AppState.edit_name, on_change=AppState.set_edit_name, placeholder="Name", width="100%"),
                         rx.input(value=AppState.edit_description, on_change=AppState.set_edit_description, placeholder="Description", width="100%"),
-                        rx.select(
-                            AppState.available_images,
-                            value=AppState.edit_image_url,
-                            on_change=AppState.set_edit_image_url,
-                            placeholder="Select Product Image",
-                            width="100%",
-                        ),
                         rx.hstack(
                             rx.input(value=AppState.edit_price, on_change=AppState.set_edit_price, placeholder="Price", width="100%"),
                             rx.input(value=AppState.edit_stock, on_change=AppState.set_edit_stock, placeholder="Stock", width="100%"),
