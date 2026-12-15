@@ -33,7 +33,7 @@ def cart_item_row(item: dict) -> rx.Component:
             # ═══ REPLACED ICON WITH IMAGE ═══
             rx.cond(
                 item["image_url"] != "",
-                rx.image(src=item["image_url"], width="60px", height="60px", border_radius="12px", object_fit="cover"),
+                rx.image(src=rx.get_upload_url(item["image_url"].to(str)), width="60px", height="60px", border_radius="12px", object_fit="cover"),
                 rx.icon("apple", size=26, color=rx.cond(is_oos, "#52525b", "#c4b5fd"))
             ),
             width="60px",
@@ -56,10 +56,10 @@ def cart_item_row(item: dict) -> rx.Component:
             ),
             rx.text(item["description"], size="1", color="#71717a"),
             # ═══ FIXED: Added .to_string() ═══
-            rx.text(item["price"].to_string() + " each", size="2", color=rx.cond(is_oos, "#71717a", "#a78bfa"), weight="bold"),
+            rx.text(item["price"].to_string(), size="2", color=rx.cond(is_oos, "#71717a", "#a78bfa"), weight="bold"),
             spacing="1",
         ),
-        rx.spacer(),
+        rx.spacer(),    
         rx.hstack(
             rx.button(
                 "-",
@@ -227,7 +227,10 @@ def cart_page() -> rx.Component:
                             width="100%",
                         ),
                     ),
-                    width=rx.breakpoints(initial="100%", md="68%"),
+                    # ═══ CHANGED ═══
+                    flex=rx.breakpoints(initial="none", md="1"),
+                    min_width="0",
+                    width=rx.breakpoints(initial="100%", md="auto"),
                     padding="1.5em",
                     bg="rgba(24, 24, 27, 0.7)",
                     border="1px solid rgba(139, 92, 246, 0.25)",
@@ -270,7 +273,7 @@ def cart_page() -> rx.Component:
                         ),
                         rx.button(
                             rx.icon("lock", size=15),
-                            "CHECKOUT (" + AppState.selected_cart_count.to_string() + ")", # ═══ FIXED ═══
+                            "CHECKOUT (" + AppState.selected_cart_count.to_string() + ")",
                             on_click=AppState.open_checkout,
                             size="3",
                             width="100%",
@@ -295,7 +298,9 @@ def cart_page() -> rx.Component:
                         spacing="3",
                         width="100%",
                     ),
+                    # ═══ CHANGED ═══
                     width=rx.breakpoints(initial="100%", md="32%"),
+                    flex_shrink="0",
                     padding="1.5em",
                     bg="rgba(24, 24, 27, 0.7)",
                     border="1px solid rgba(139, 92, 246, 0.35)",
@@ -526,11 +531,34 @@ def cart_page() -> rx.Component:
             ),
 
             max_width="100%",
-            padding_x="4em",
-            margin="0 auto",
+            padding_x=rx.breakpoints(initial="1em", md="4em"),
+            margin_left=rx.breakpoints(
+                initial="0",
+                md=rx.cond(
+                    AppState.role != "admin",
+                    rx.cond(AppState.is_sidebar_open, "18rem", "5rem"),
+                    "0",
+                ),
+            ),
+            margin_right="0",
+            margin_top="0",
+            margin_bottom="0",
             padding_y="2em",
             spacing="6",
-            width="100%",
+            width=rx.breakpoints(
+                initial="100%",
+                md=rx.cond(
+                    AppState.role != "admin",
+                    rx.cond(
+                        AppState.is_sidebar_open,
+                        "calc(100% - 18rem)",
+                        "calc(100% - 5rem)",
+                    ),
+                    "100%",
+                ),
+            ),
+            box_sizing="border-box",
+            transition="all 0.3s ease-in-out",
         ),
         min_height="100vh",
     )

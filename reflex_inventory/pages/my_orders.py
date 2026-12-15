@@ -8,10 +8,22 @@ def status_tab(label: str, icon_name: str) -> rx.Component:
     is_active = AppState.current_order_tab == label
 
     return rx.hstack(
-        rx.icon(icon_name, size=18, color=rx.cond(is_active, "#a78bfa", "#71717a")),
-        rx.text(label, size="2", weight=rx.cond(is_active, "bold", "medium"), color=rx.cond(is_active, "#fafafa", "#a1a1aa")),
-        spacing="2",
-        padding="1em 1.5em",
+        rx.icon(
+            icon_name,
+            size=14,
+            color=rx.cond(is_active, "#a78bfa", "#71717a"),
+            flex_shrink="0",
+        ),
+        rx.text(
+            label,
+            size="1",
+            font_size="12px",
+            white_space="nowrap",
+            weight=rx.cond(is_active, "bold", "medium"),
+            color=rx.cond(is_active, "#fafafa", "#a1a1aa"),
+        ),
+        spacing="1",
+        padding="0.75em 0.4em",
         border_bottom=rx.cond(is_active, "2px solid #8b5cf6", "2px solid transparent"),
         cursor="pointer",
         _hover={"bg": "rgba(139, 92, 246, 0.05)"},
@@ -19,6 +31,8 @@ def status_tab(label: str, icon_name: str) -> rx.Component:
         on_click=lambda: AppState.set_current_order_tab(label),
         flex="1",
         justify="center",
+        align="center",
+        min_width="max-content",
     )
 
 
@@ -570,11 +584,34 @@ def my_orders_page() -> rx.Component:
             # ═══ END CANCEL DIALOG ═══
 
             max_width="100%",
-            padding_x="4em",
-            margin="0 auto",
+            padding_x=rx.breakpoints(initial="1em", md="4em"),
+            margin_left=rx.breakpoints(
+                initial="0",
+                md=rx.cond(
+                    AppState.role != "admin",
+                    rx.cond(AppState.is_sidebar_open, "18rem", "5rem"),
+                    "0",
+                ),
+            ),
+            margin_right="0",
+            margin_top="0",
+            margin_bottom="0",
             padding_y="2em",
             spacing="6",
-            width="100%",
+            width=rx.breakpoints(
+                initial="100%",
+                md=rx.cond(
+                    AppState.role != "admin",
+                    rx.cond(
+                        AppState.is_sidebar_open,
+                        "calc(100% - 18rem)",
+                        "calc(100% - 5rem)",
+                    ),
+                    "100%",
+                ),
+            ),
+            box_sizing="border-box",
+            transition="all 0.3s ease-in-out",
         ),
         min_height="100vh",
     )

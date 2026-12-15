@@ -10,16 +10,6 @@ from .pages.my_orders import my_orders_page
 from .pages.admin_messages import admin_messages_page
 from .pages.customer_messages import customer_messages_page  # ═══ NEW ═══
 
-# Gamified violet theme — dark, high contrast, arcade-inspired
-theme = rx.theme(
-    appearance="dark",
-    accent_color="violet",
-    gray_color="mauve",
-    radius="large",
-    panel_background="solid",
-    scaling="105%",
-)
-
 GLOBAL_STYLE = {
     "background": "radial-gradient(ellipse at top, #1a0b2e 0%, #09090b 55%)",
     "color": "#fafafa",
@@ -28,7 +18,6 @@ GLOBAL_STYLE = {
 }
 
 app = rx.App(
-    theme=theme,
     style=GLOBAL_STYLE,
     stylesheets=[
         "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap",

@@ -2,21 +2,32 @@ import math
 import asyncio
 import re
 import json
+import base64
+import os
 import bcrypt
 from datetime import datetime
 from typing import Dict, List, Any
 import reflex as rx
+import mimetypes
+import sqlalchemy.dialects.sqlite  # preload dialect to avoid blocking event loop
+from sqlalchemy import text
 from sqlmodel import select
 from .models import Product, Order, User, Message, Notification
+
+# Preload Windows registry mimetypes before event loop starts
+mimetypes.init()
+
 
 def _is_valid_email(email: str) -> bool:
     pattern = r"^[\w\.-]+@[\w\.-]+\.\w+$"
     return re.match(pattern, email) is not None
 
+
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
     hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
     return hashed.decode('utf-8')
+
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
@@ -24,24 +35,17 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except ValueError:
         return False
 
-class AppState(rx.State):
-    # --- Predefined Images List ---
-    available_images: List[str] = [
-        "/Orange.jpg", "/Strawberries.jpg", "/Grapes.jpg", "/Chontaduro.jpg",
-        "/Green Ponkan.jpg", "/Yantok.jpg", "/Kamatsile.jpg", "/Macopa.jpg",
-        "/Guava.jpg", "/Dalanghita.jpg", "/Suha.jpg", "/Melon.jpg",
-        "/Avocado.jpg", "/Langka.jpg", "/Pakwan.jpg", "/Pinya.JPG",
-        "/Peras.jpg", "/Apple.jpg", "/Dragon fruit.jpg", "/Mangosteen.jpg",
-        "/Passion fruit.jpg", "/Camachile.jpg", "/Chico.jpg", "/Granada.jpg",
-        "/Aratilis.jpg", "/Caimito.jpg", "/Papaya.jpg", "/Guyabano.jpg",
-        "/Atis.jpg", "/Bayabas.jpg", "/Mango.jpg", "/Sampalok.jpg",
-        "/Chesa.jpeg", "/Kamias.JPG", "/Santol.jpg", "/Marang.jpg",
-        "/Buko.jpg", "/Saging.jpg", "/Kamagong.jpg", "/Longan.jpg",
-        "/Durian.jpg", "/Lychee.jpg", "/Balimbing.jpg", "/Rambutan.jpg",
-        "/Lanzones.jpg", "/Lukban.jpg", "/Dalandan.jpg", "/Dayap.jpg",
-        "/kalamansi.jpg", "/Duhat.webp"
-    ]
 
+def _lists_differ(old_list, new_list) -> bool:
+    if len(old_list) != len(new_list):
+        return True
+    for a, b in zip(old_list, new_list):
+        if a.model_dump() != b.model_dump():
+            return True
+    return False
+
+
+class AppState(rx.State):
     # --- Auth State ---
     is_authenticated: bool = False
     role: str = ""
@@ -61,27 +65,37 @@ class AppState(rx.State):
     # --- Google Popup State ---
     is_google_open: bool = False
 
-    # --- Data State ---
-    products: List[Product] = []
-    orders: List[Order] = []
-    my_orders: List[Order] = []
-    my_messages: List[Message] = []
-    my_notifications: List[Notification] = []
+    # --- Backend-only Data State (underscore prefix = not serialized to browser) ---
+    _products: List[Product] = []
+    _orders: List[Order] = []
+    _my_orders: List[Order] = []
+    _my_messages: List[Message] = []
+    _my_notifications: List[Notification] = []
+    _all_messages: List[Message] = []
+    _archived_my_messages: List[Message] = []
+    _archived_my_notifications: List[Notification] = []
 
     # --- Search State ---
     admin_search: str = ""
     store_search: str = ""
 
     # --- Modal & Alert Dialog States ---
+    is_sidebar_open: bool = True
+    is_mobile_menu_open: bool = False
     is_add_open: bool = False
-    add_name: str = "" 
-    is_add_dropdown_open: bool = False 
+    add_name: str = ""
+    is_add_dropdown_open: bool = False
+    add_mode: str = "product"  # "product" (full form) or "item" (gallery quick add)
+
+    # Backend-only uploaded image path (e.g. /uploads/xxx.png) — exposed via add_preview_image
+    _uploaded_image_data: str = ""
+
     is_edit_open: bool = False
     is_logout_open: bool = False
     is_delete_open: bool = False
     is_checkout_open: bool = False
-    
-    # --- NEW: Cancel Order Modal State ---
+
+    # --- Cancel Order Modal State ---
     is_cancel_open: bool = False
     cancel_order_id: int = 0
 
@@ -94,9 +108,8 @@ class AppState(rx.State):
     is_contact_open: bool = False
     contact_order_id: int = 0
     contact_message: str = ""
-    all_messages: List[Message] = []
 
-    # ═══ NEW: Customer Chat State ═══
+    # ═══ Customer Chat State ═══
     active_chat_order_id: int = 0
 
     def set_active_chat(self, order_id: int):
@@ -107,12 +120,140 @@ class AppState(rx.State):
     def close_active_chat(self):
         self.active_chat_order_id = 0
 
+    # ═══ Notification Archive / Delete ═══
+    async def archive_notification(self, notif_id: int):
+        async with rx.asession() as session:
+            notif = await session.get(Notification, notif_id)
+            if notif:
+                notif.is_archived = True
+                session.add(notif)
+                await session.commit()
+        await self._load_data_internal()
+        yield rx.toast.info("Notification archived.")
+
+    async def delete_notification(self, notif_id: int):
+        async with rx.asession() as session:
+            notif = await session.get(Notification, notif_id)
+            if notif:
+                await session.delete(notif)
+                await session.commit()
+        await self._load_data_internal()
+        yield rx.toast.warning("Notification deleted.")
+
+    # ═══ Customer Message Thread Archive / Delete ═══
+    async def archive_message_thread(self, order_id: int):
+        async with rx.asession() as session:
+            msgs = (await session.exec(
+                select(Message).where(
+                    Message.order_id == order_id,
+                    Message.username == self.username,
+                )
+            )).all()
+            for m in msgs:
+                m.is_archived = True
+                session.add(m)
+            await session.commit()
+        if self.active_chat_order_id == order_id:
+            self.active_chat_order_id = 0
+        await self._load_data_internal()
+        yield rx.toast.info("Conversation archived.")
+
+    async def delete_message_thread(self, order_id: int):
+        async with rx.asession() as session:
+            msgs = (await session.exec(
+                select(Message).where(
+                    Message.order_id == order_id,
+                    Message.username == self.username,
+                )
+            )).all()
+            for m in msgs:
+                await session.delete(m)
+            await session.commit()
+        if self.active_chat_order_id == order_id:
+            self.active_chat_order_id = 0
+        await self._load_data_internal()
+        yield rx.toast.warning("Conversation deleted.")
+
+    # ═══ Unarchive Handlers ═══
+    async def unarchive_notification(self, notif_id: int):
+        async with rx.asession() as session:
+            notif = await session.get(Notification, notif_id)
+            if notif:
+                notif.is_archived = False
+                session.add(notif)
+                await session.commit()
+        await self._load_data_internal()
+        yield rx.toast.info("Notification restored.")
+
+    async def unarchive_message_thread(self, order_id: int):
+        async with rx.asession() as session:
+            msgs = (await session.exec(
+                select(Message).where(
+                    Message.order_id == order_id,
+                    Message.username == self.username,
+                )
+            )).all()
+            for m in msgs:
+                m.is_archived = False
+                session.add(m)
+            await session.commit()
+        await self._load_data_internal()
+        yield rx.toast.info("Conversation restored.")
+
+    # ═══ Public wrappers for backend-only lists (keeps other pages working) ═══
+    @rx.var
+    def products(self) -> List[Product]:
+        return self._products
+
+    @rx.var
+    def orders(self) -> List[Order]:
+        return self._orders
+
+    @rx.var
+    def my_orders(self) -> List[Order]:
+        return self._my_orders
+
+    @rx.var
+    def my_messages(self) -> List[Message]:
+        return self._my_messages
+
+    @rx.var
+    def my_notifications(self) -> List[Notification]:
+        return self._my_notifications
+
+    @rx.var
+    def all_messages(self) -> List[Message]:
+        return self._all_messages
+
+    def _save_data_uri_to_file(self, data_uri: str) -> str:
+        """Convert a base64 data URI into a file under assets/uploads and return /uploads/..."""
+        try:
+            header, b64data = data_uri.split(",", 1)
+            mime = header.split(";")[0].replace("data:", "")
+            ext_map = {
+                "image/png": ".png",
+                "image/jpeg": ".jpg",
+                "image/jpg": ".jpg",
+                "image/gif": ".gif",
+                "image/webp": ".webp",
+            }
+            ext = ext_map.get(mime, ".png")
+            raw = base64.b64decode(b64data)
+            upload_dir = rx.get_upload_dir()
+            os.makedirs(upload_dir, exist_ok=True)
+            fname = f"img_{int(datetime.now().timestamp() * 1000)}_{os.urandom(4).hex()}{ext}"
+            with open(os.path.join(upload_dir, fname), "wb") as f:
+                f.write(raw)
+            return fname
+        except Exception:
+            return data_uri
+
     @rx.var
     def chat_threads(self) -> List[Dict[str, str]]:
         threads_dict = {}
-        for msg in self.my_messages: 
+        for msg in self._my_messages:
             if msg.order_id not in threads_dict:
-                order = next((o for o in self.my_orders if o.id == msg.order_id), None)
+                order = next((o for o in self._my_orders if o.id == msg.order_id), None)
                 items_summary = order.items_summary if order else "Unknown Items"
                 threads_dict[msg.order_id] = {
                     "order_id": str(msg.order_id),
@@ -126,8 +267,8 @@ class AppState(rx.State):
     def active_chat_thread(self) -> List[Dict[str, str]]:
         if self.active_chat_order_id == 0:
             return []
-            
-        msgs = [m for m in reversed(self.my_messages) if m.order_id == self.active_chat_order_id]
+
+        msgs = [m for m in reversed(self._my_messages) if m.order_id == self.active_chat_order_id]
         formatted = []
         for m in msgs:
             formatted.append({
@@ -143,7 +284,30 @@ class AppState(rx.State):
                 })
         return formatted
 
-    # ═══ NEW: Admin Chat State ═══
+    @rx.var
+    def archived_my_messages(self) -> List[Message]:
+        return self._archived_my_messages
+
+    @rx.var
+    def archived_my_notifications(self) -> List[Notification]:
+        return self._archived_my_notifications
+
+    @rx.var
+    def archived_chat_threads(self) -> List[Dict[str, str]]:
+        threads_dict = {}
+        for msg in self._archived_my_messages:
+            if msg.order_id not in threads_dict:
+                order = next((o for o in self._my_orders if o.id == msg.order_id), None)
+                items_summary = order.items_summary if order else "Unknown Items"
+                threads_dict[msg.order_id] = {
+                    "order_id": str(msg.order_id),
+                    "content": msg.reply if msg.reply else msg.content,
+                    "created_at": msg.replied_at if msg.replied_at else msg.created_at,
+                    "items_summary": items_summary
+                }
+        return list(threads_dict.values())
+
+    # ═══ Admin Chat State ═══
     active_admin_chat_id: int = 0
     admin_contact_message: str = ""
 
@@ -160,7 +324,7 @@ class AppState(rx.State):
     @rx.var
     def admin_chat_threads(self) -> List[Dict[str, str]]:
         threads_dict = {}
-        for msg in self.all_messages: 
+        for msg in self._all_messages:
             if msg.order_id not in threads_dict:
                 threads_dict[msg.order_id] = {
                     "order_id": str(msg.order_id),
@@ -174,8 +338,8 @@ class AppState(rx.State):
     def active_admin_chat_thread(self) -> List[Dict[str, str]]:
         if self.active_admin_chat_id == 0:
             return []
-            
-        msgs = [m for m in reversed(self.all_messages) if m.order_id == self.active_admin_chat_id]
+
+        msgs = [m for m in reversed(self._all_messages) if m.order_id == self.active_admin_chat_id]
         formatted = []
         for m in msgs:
             if m.content:
@@ -196,12 +360,12 @@ class AppState(rx.State):
         if not self.admin_contact_message.strip():
             yield rx.toast.error("Message cannot be empty.")
             return
-        
+
         async with rx.asession() as session:
             latest_msg = (await session.exec(
                 select(Message).where(Message.order_id == self.active_admin_chat_id).order_by(Message.id.desc())
             )).first()
-            
+
             if latest_msg and not latest_msg.reply:
                 latest_msg.reply = self.admin_contact_message.strip()
                 latest_msg.replied_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -211,15 +375,15 @@ class AppState(rx.State):
                 new_msg = Message(
                     order_id=self.active_admin_chat_id,
                     username=buyer_username,
-                    content="", 
+                    content="",
                     created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     reply=self.admin_contact_message.strip(),
                     replied_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 )
                 session.add(new_msg)
-            
+
             await session.commit()
-        
+
         self.admin_contact_message = ""
         await self._load_data_internal()
         yield
@@ -243,11 +407,11 @@ class AppState(rx.State):
     edit_tag: str = "Normal"
     edit_image_url: str = ""
 
-    def set_edit_image_url(self, val: str): 
+    def set_edit_image_url(self, val: str):
         self.edit_image_url = val
 
-    # --- Cart State ---
-    cart: Dict[int, int] = {}
+    # --- Cart State (quantities in kg) ---
+    cart: Dict[int, float] = {}
     selected_cart_ids: List[int] = []
     last_order_message: str = ""
 
@@ -255,14 +419,14 @@ class AppState(rx.State):
     cart_alert_status: str = ""
     cart_alert_message: str = ""
 
-    # --- Shopee-Style Add to Cart Modal State ---
+    # --- Add to Cart Modal State ---
     is_add_to_cart_open: bool = False
     selected_product_id: int = 0
     selected_product_name: str = ""
     selected_product_price: float = 0.0
-    selected_product_stock: int = 0
+    selected_product_stock: float = 0.0
     selected_product_image_url: str = ""
-    temp_quantity: int = 1
+    temp_quantity: float = 1.0
 
     # --- Checkout State ---
     checkout_step: str = "form"
@@ -285,6 +449,15 @@ class AppState(rx.State):
     # --- Order Tab State ---
     current_order_tab: str = "To Pay"
     current_page: int = 1
+
+    # --- Admin Inventory Pagination ---
+    admin_inventory_page: int = 1
+
+    # --- Admin Gallery Pagination ---
+    admin_gallery_page: int = 1
+
+    # --- Admin Orders Pagination ---
+    admin_orders_page: int = 1
 
     # ================= HELPER: Create Notification =================
     def _create_notification(self, session, username: str, title: str, content: str):
@@ -309,20 +482,92 @@ class AppState(rx.State):
         self.signup_error = ""
         self.login_success = ""
 
-    def set_admin_search(self, value: str): self.admin_search = value
+    def set_admin_search(self, value: str):
+        self.admin_search = value
+        self.admin_inventory_page = 1
     def set_store_search(self, value: str): self.store_search = value
-    
-    def set_is_add_open(self, value: bool): 
+
+    def toggle_sidebar(self):
+        self.is_sidebar_open = not self.is_sidebar_open
+
+    def set_is_sidebar_open(self, value: bool):
+        self.is_sidebar_open = value
+
+    def close_sidebar(self):
+        self.is_sidebar_open = False
+
+    def toggle_mobile_menu(self):
+        self.is_mobile_menu_open = not self.is_mobile_menu_open
+
+    def close_mobile_menu(self):
+        self.is_mobile_menu_open = False
+
+    def set_is_add_open(self, value: bool):
         self.is_add_open = value
         if not value:
-            self.add_name = "" 
-            self.is_add_dropdown_open = False 
+            self.add_name = ""
+            self.is_add_dropdown_open = False
+            self._uploaded_image_data = ""
+            self.add_mode = "product"
+
+    def open_add_item_modal(self):
+        self.add_mode = "item"
+        self.add_name = ""
+        self.is_add_dropdown_open = False
+        self._uploaded_image_data = ""
+        self.is_add_open = True
+
+    def open_add_product_modal(self):
+        self.add_mode = "product"
+        self.add_name = ""
+        self.is_add_dropdown_open = False
+        self._uploaded_image_data = ""
+        self.is_add_open = True
 
     def set_add_name(self, value: str):
         self.add_name = value
-        self.is_add_dropdown_open = bool(value) 
+        self.is_add_dropdown_open = bool(value)
 
-    # --- NEW: Cancel Order Modal Handlers ---
+    # ═══ Handle uploaded image — saves to Reflex upload dir (served at /uploads/...) ═══
+    @rx.event
+    async def handle_upload_image(self, files: list[rx.UploadFile]):
+        if not files:
+            return
+        file = files[0]
+        data = await file.read()
+        filename = file.filename or "image.png"
+        ext = os.path.splitext(filename)[1].lower()
+        if ext not in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
+            ext = ".png"
+
+        upload_dir = rx.get_upload_dir()
+        os.makedirs(upload_dir, exist_ok=True)
+        fname = f"img_{int(datetime.now().timestamp() * 1000)}_{os.urandom(3).hex()}{ext}"
+        with open(os.path.join(upload_dir, fname), "wb") as f:
+            f.write(data)
+        self._uploaded_image_data = fname
+
+        if not self.add_name:
+            clean = (
+                os.path.splitext(os.path.basename(filename))[0]
+                .replace("_", " ")
+                .replace("-", " ")
+                .title()
+            )
+            if clean:
+                self.add_name = clean
+                self.is_add_dropdown_open = False
+
+    # ═══ Preview — ADD ITEM uses only uploaded image; ADD PRODUCT falls back to matched ═══
+    @rx.var
+    def add_preview_image(self) -> str:
+        if self.add_mode == "item":
+            return self._uploaded_image_data
+        if self._uploaded_image_data:
+            return self._uploaded_image_data
+        return self.add_matched_image
+
+    # --- Cancel Order Modal Handlers ---
     def open_cancel_modal(self, order_id: int):
         self.cancel_order_id = int(order_id)
         self.is_cancel_open = True
@@ -331,136 +576,94 @@ class AppState(rx.State):
         self.is_cancel_open = False
         self.cancel_order_id = 0
 
-    # ═══ Auto-match image ═══
+    # ═══ Auto-match image — removed (no asset images) ═══
     @rx.var
     def add_matched_image(self) -> str:
-        if not self.add_name:
-            return ""
-        
-        typed = self.add_name.lower().replace(" ", "")
-        
-        # 1. Get list of all archived product names
-        unavailable = [p.name for p in self.products if p.is_archived]
-        
-        # 2. Filter out archived images
-        valid_images = [
-            img for img in self.available_images 
-            if img.split('/')[-1].split('.')[0].replace('_', ' ') not in unavailable
-        ]
-        
-        # 3. Look for an EXACT match first
-        for img in valid_images:
-            img_name = img.split('/')[-1].split('.')[0].lower().replace(" ", "")
-            if typed == img_name:
-                return img
-                
-        # 4. Look for a "Starts With" match second
-        for img in valid_images:
-            img_name = img.split('/')[-1].split('.')[0].lower().replace(" ", "")
-            if img_name.startswith(typed):
-                return img
-
-        # 5. Look for a partial match last
-        for img in valid_images:
-            img_name = img.split('/')[-1].split('.')[0].lower().replace(" ", "")
-            if typed in img_name:
-                return img
-
         return ""
 
-    # ═══ NEW: Toggle Availability ═══
+    # ═══ Toggle Availability ═══
     async def toggle_availability(self, name: str):
         async with rx.asession() as session:
-            # Find product by name
             product = (await session.exec(select(Product).where(Product.name == name))).first()
-            
+
             if product:
                 if product.is_archived or product.stock <= 0:
-                    # Make available
                     product.is_archived = False
                     if product.stock <= 0:
                         product.stock = 10
                     product.status_tag = self._get_auto_tag(product.stock)
                 else:
-                    # Make unavailable
                     product.is_archived = True
                     product.stock = 0
                     product.status_tag = "Out of Stock"
                 session.add(product)
             else:
-                # Product doesn't exist, create it as available
-                img_url = ""
-                for img in self.available_images:
-                    if img.split('/')[-1].split('.')[0].replace('_', ' ') == name:
-                        img_url = img
-                        break
-                
                 new_product = Product(
                     name=name,
                     description="",
                     price=0.0,
                     stock=10,
-                    image_url=img_url,
+                    image_url="",
                     is_archived=False,
-                    status_tag="Normal"
+                    status_tag="Normal",
+                    is_gallery_only=True
                 )
                 session.add(new_product)
-            
+
             await session.commit()
-        
+
         await self._load_data_internal()
         yield
         yield rx.toast.info(f"Updated availability for {name}")
 
-    # ═══ Filter for Dropdown (Hides Unavailable Items) ═══
+    # ═══ Filter for Dropdown (legacy) ═══
     @rx.var
     def filtered_available_fruits(self) -> List[str]:
-        # 1. Get list of all archived product names
-        unavailable = [p.name for p in self.products if p.is_archived]
-        
-        # 2. Filter out archived images
-        valid_images = [
-            img for img in self.available_images 
-            if img.split('/')[-1].split('.')[0].replace('_', ' ') not in unavailable
-        ]
-        
-        # 3. Apply search typing filter
-        if not self.add_name:
-            return valid_images
-            
-        typed = self.add_name.lower().replace(" ", "")
-        return [
-            img for img in valid_images 
-            if typed in img.split('/')[-1].split('.')[0].lower().replace(" ", "")
-        ]
+        return [p.name for p in self._products if not p.is_archived]
 
-    # ═══ NEW: Gallery Items with Status ═══
+    # ═══ Dropdown options for Add Product modal (DB products only) ═══
+    @rx.var
+    def add_modal_dropdown_options(self) -> List[Dict[str, str]]:
+        seen = set()
+        options = []
+
+        for p in self._products:
+            if p.is_archived or p.name.lower() in seen:
+                continue
+            options.append({
+                "name": p.name,
+                "image": p.image_url if p.image_url else "",
+            })
+            seen.add(p.name.lower())
+
+        return options
+
+    @rx.var
+    def filtered_add_modal_options(self) -> List[Dict[str, str]]:
+        opts = self.add_modal_dropdown_options
+        if not self.add_name:
+            return opts
+        typed = self.add_name.lower().replace(" ", "")
+        return [o for o in opts if typed in o["name"].lower().replace(" ", "")]
+
+    # ═══ Gallery Items — only user-uploaded items ═══
     @rx.var
     def gallery_items(self) -> List[Dict[str, Any]]:
         items = []
-        product_map = {p.name: p for p in self.products}
-        for img in self.available_images:
-            name = img.split('/')[-1].split('.')[0].replace('_', ' ')
-            p = product_map.get(name)
-            
-            # If product doesn't exist in DB, consider it available.
-            # If it exists, check if it's NOT archived and has stock.
-            is_avail = True
-            if p:
-                is_avail = (not p.is_archived) and (p.stock > 0)
-                
+        for p in self._products:
+            if not p.image_url:
+                continue
+            is_avail = (not p.is_archived) and (p.stock > 0)
             items.append({
-                "image": img,
-                "name": name,
+                "image": p.image_url,
+                "name": p.name,
                 "is_available": is_avail,
             })
         return items
 
-    # ═══ Function to handle clicking an item in the dropdown ═══
-    def select_fruit_from_dropdown(self, image_url: str):
-        fruit_name = image_url.split('/')[-1].split('.')[0].replace('_', ' ')
-        self.add_name = fruit_name
-        self.is_add_dropdown_open = False 
+    def select_fruit_from_dropdown(self, name: str):
+        self.add_name = name
+        self.is_add_dropdown_open = False
 
     def set_is_edit_open(self, value: bool): self.is_edit_open = value
     def set_is_logout_open(self, value: bool): self.is_logout_open = value
@@ -469,15 +672,19 @@ class AppState(rx.State):
     def set_edit_name(self, value: str): self.edit_name = value
     def set_edit_description(self, value: str): self.edit_description = value
     def set_edit_price(self, value: str): self.edit_price = value
+
     def set_edit_stock(self, value: str):
         self.edit_stock = value
-        try: self.edit_tag = self._get_auto_tag(int(value))
-        except ValueError: pass
+        try:
+            self.edit_tag = self._get_auto_tag(float(value))
+        except ValueError:
+            pass
+
     def set_edit_tag(self, value: str): self.edit_tag = value
-    
-    def set_current_order_tab(self, tab: str): 
+
+    def set_current_order_tab(self, tab: str):
         self.current_order_tab = tab
-        self.current_page = 1 
+        self.current_page = 1
 
     def next_page(self):
         if self.current_page < self.total_pages:
@@ -486,6 +693,30 @@ class AppState(rx.State):
     def prev_page(self):
         if self.current_page > 1:
             self.current_page -= 1
+
+    def next_admin_inventory_page(self):
+        if self.admin_inventory_page < self.admin_inventory_total_pages:
+            self.admin_inventory_page += 1
+
+    def prev_admin_inventory_page(self):
+        if self.admin_inventory_page > 1:
+            self.admin_inventory_page -= 1
+
+    def next_admin_gallery_page(self):
+        if self.admin_gallery_page < self.admin_gallery_total_pages:
+            self.admin_gallery_page += 1
+
+    def prev_admin_gallery_page(self):
+        if self.admin_gallery_page > 1:
+            self.admin_gallery_page -= 1
+
+    def next_admin_orders_page(self):
+        if self.admin_orders_page < self.admin_orders_total_pages:
+            self.admin_orders_page += 1
+
+    def prev_admin_orders_page(self):
+        if self.admin_orders_page > 1:
+            self.admin_orders_page -= 1
 
     # --- Add to Cart Modal Handlers ---
     async def open_add_to_cart_modal(self, product_id: int):
@@ -508,17 +739,17 @@ class AppState(rx.State):
         self.selected_product_id = 0
 
     def inc_temp_qty(self):
-        if self.temp_quantity < self.selected_product_stock:
-            self.temp_quantity += 1
+        if self.temp_quantity + 0.5 <= self.selected_product_stock:
+            self.temp_quantity += 0.5
 
     def dec_temp_qty(self):
-        if self.temp_quantity > 1:
-            self.temp_quantity -= 1
+        if self.temp_quantity > 0.5:
+            self.temp_quantity -= 0.5
 
     async def confirm_add_to_cart(self):
         if self.selected_product_id == 0:
             return
-            
+
         current_qty = self.cart.get(self.selected_product_id, 0)
         if current_qty + self.temp_quantity > self.selected_product_stock:
             self.is_add_to_cart_open = False
@@ -530,13 +761,13 @@ class AppState(rx.State):
             return
 
         self.cart[self.selected_product_id] = current_qty + self.temp_quantity
-        
+
         if self.selected_product_id not in self.selected_cart_ids:
             self.selected_cart_ids.append(self.selected_product_id)
 
         self.is_add_to_cart_open = False
         self.cart_alert_status = "success"
-        self.cart_alert_message = f"Added {self.temp_quantity}x {self.selected_product_name} to basket!"
+        self.cart_alert_message = f"Added {self.temp_quantity:g} kg of {self.selected_product_name} to basket!"
         yield
         await asyncio.sleep(2)
         self.cart_alert_status = ""
@@ -551,9 +782,9 @@ class AppState(rx.State):
 
     async def toggle_select_all(self, is_checked: bool):
         if is_checked:
-            product_map = {p.id: p for p in self.products}
+            product_map = {p.id: p for p in self._products}
             self.selected_cart_ids = [
-                pid for pid in self.cart.keys() 
+                pid for pid in self.cart.keys()
                 if pid in product_map and product_map[pid].stock > 0
             ]
         else:
@@ -564,7 +795,7 @@ class AppState(rx.State):
     def is_all_selected(self) -> bool:
         if not self.cart:
             return False
-        product_map = {p.id: p for p in self.products}
+        product_map = {p.id: p for p in self._products}
         in_stock_ids = [pid for pid in self.cart.keys() if pid in product_map and product_map[pid].stock > 0]
         if not in_stock_ids:
             return False
@@ -632,9 +863,9 @@ class AppState(rx.State):
         if not self.contact_message.strip():
             yield rx.toast.error("Message cannot be empty.")
             return
-        
+
         target_order_id = self.active_chat_order_id if self.active_chat_order_id > 0 else self.contact_order_id
-        
+
         if target_order_id == 0:
             return
 
@@ -650,10 +881,10 @@ class AppState(rx.State):
 
         self.is_contact_open = False
         self.contact_message = ""
-        
+
         if self.active_chat_order_id == 0:
             self.contact_order_id = 0
-            
+
         await self._load_data_internal()
         yield
         yield rx.toast.success("Message sent to seller!")
@@ -696,8 +927,8 @@ class AppState(rx.State):
         yield
         yield rx.toast.success("Reply sent to buyer!")
 
-    def _get_auto_tag(self, stock: int) -> str:
-        if stock == 0: return "Out of Stock"
+    def _get_auto_tag(self, stock: float) -> str:
+        if stock <= 0: return "Out of Stock"
         if stock <= 5: return "Low Stock"
         elif stock >= 50: return "Overstock"
         return "Normal"
@@ -710,12 +941,15 @@ class AppState(rx.State):
     def set_card_number(self, val: str):
         self.card_number = val
         self.error_card_number = ""
+
     def set_card_expiry(self, val: str):
         self.card_expiry = val
         self.error_card_expiry = ""
+
     def set_card_cvv(self, val: str):
         self.card_cvv = val
         self.error_card_cvv = ""
+
     def set_gcash_number(self, val: str):
         self.gcash_number = val
         self.error_gcash = ""
@@ -904,8 +1138,6 @@ class AppState(rx.State):
         self.is_authenticated = False
         self.role = ""
         self.username = ""
-        # REMOVED: self.cart = {} 
-        # REMOVED: self.selected_cart_ids = []
         self.last_order_message = ""
         self.login_success = ""
         return rx.redirect("/login")
@@ -932,29 +1164,119 @@ class AppState(rx.State):
 
     async def _load_data_internal(self):
         async with rx.asession() as session:
-            self.products = list((await session.exec(select(Product).order_by(Product.id.desc()))).all())
-            self.orders = list((await session.exec(select(Order).order_by(Order.id.desc()))).all())
-            self.all_messages = list((await session.exec(select(Message).order_by(Message.id.desc()))).all())
-            
+            # Ensure is_archived exists on existing SQLite tables (no data loss)
+            for tbl in ("message", "notification"):
+                try:
+                    res = await session.execute(text(f"PRAGMA table_info({tbl})"))
+                    cols = [row[1] for row in res.fetchall()]
+                    if "is_archived" not in cols:
+                        await session.execute(
+                            text(f"ALTER TABLE {tbl} ADD COLUMN is_archived BOOLEAN DEFAULT 0")
+                        )
+                except Exception:
+                    pass
+            await session.commit()
+
+            new_products = list((await session.exec(select(Product).order_by(Product.id.desc()))).all())
+            new_orders = list((await session.exec(select(Order).order_by(Order.id.desc()))).all())
+            new_all_messages = list((await session.exec(select(Message).order_by(Message.id.desc()))).all())
+
+            # One-time migration: normalize image_url to plain filename
+            migrated = False
+            for p in new_products:
+                if not p.image_url:
+                    continue
+                if p.image_url.startswith("data:image/"):
+                    p.image_url = self._save_data_uri_to_file(p.image_url)
+                    session.add(p)
+                    migrated = True
+                elif 'getBackendURL(env.UPLOAD)+"/' in p.image_url:
+                    p.image_url = p.image_url.split('getBackendURL(env.UPLOAD)+"/', 1)[1].rstrip('")')
+                    session.add(p)
+                    migrated = True
+                elif "/uploads/" in p.image_url:
+                    p.image_url = p.image_url.split("/uploads/", 1)[1]
+                    session.add(p)
+                    migrated = True
+                elif "/_upload/" in p.image_url:
+                    p.image_url = p.image_url.split("/_upload/", 1)[1]
+                    session.add(p)
+                    migrated = True
+                elif p.image_url.startswith("/"):
+                    p.image_url = p.image_url.lstrip("/")
+                    session.add(p)
+                    migrated = True
+            if migrated:
+                await session.commit()
+
+            if _lists_differ(self._products, new_products):
+                self._products = new_products
+            if _lists_differ(self._orders, new_orders):
+                self._orders = new_orders
+            if _lists_differ(self._all_messages, new_all_messages):
+                self._all_messages = new_all_messages
+
             if self.username:
-                self.my_orders = list(
+                new_my_orders = list(
                     (await session.exec(select(Order).where(Order.username == self.username).order_by(Order.id.desc()))).all()
                 )
-                self.my_messages = list(
-                    (await session.exec(select(Message).where(Message.username == self.username).order_by(Message.id.desc()))).all()
+                new_my_messages = list(
+                    (await session.exec(
+                        select(Message)
+                        .where(Message.username == self.username, Message.is_archived == False)
+                        .order_by(Message.id.desc())
+                    )).all()
                 )
-                self.my_notifications = list(
+                new_my_notifications = list(
                     (await session.exec(
                         select(Notification)
-                        .where((Notification.username == self.username) | (Notification.username == "all"))
+                        .where(
+                            ((Notification.username == self.username) | (Notification.username == "all")),
+                            Notification.is_archived == False,
+                        )
                         .order_by(Notification.id.desc())
                         .limit(50)
                     )).all()
                 )
+                new_archived_messages = list(
+                    (await session.exec(
+                        select(Message)
+                        .where(Message.username == self.username, Message.is_archived == True)
+                        .order_by(Message.id.desc())
+                    )).all()
+                )
+                new_archived_notifications = list(
+                    (await session.exec(
+                        select(Notification)
+                        .where(
+                            ((Notification.username == self.username) | (Notification.username == "all")),
+                            Notification.is_archived == True,
+                        )
+                        .order_by(Notification.id.desc())
+                        .limit(50)
+                    )).all()
+                )
+                if _lists_differ(self._my_orders, new_my_orders):
+                    self._my_orders = new_my_orders
+                if _lists_differ(self._my_messages, new_my_messages):
+                    self._my_messages = new_my_messages
+                if _lists_differ(self._my_notifications, new_my_notifications):
+                    self._my_notifications = new_my_notifications
+                if _lists_differ(self._archived_my_messages, new_archived_messages):
+                    self._archived_my_messages = new_archived_messages
+                if _lists_differ(self._archived_my_notifications, new_archived_notifications):
+                    self._archived_my_notifications = new_archived_notifications
             else:
-                self.my_orders = []
-                self.my_messages = []
-                self.my_notifications = []
+                if self._my_orders:
+                    self._my_orders = []
+                if self._my_messages:
+                    self._my_messages = []
+                if self._my_notifications:
+                    self._my_notifications = []
+                if self._archived_my_messages:
+                    self._archived_my_messages = []
+                if self._archived_my_notifications:
+                    self._archived_my_notifications = []
 
     async def load_data(self):
         await self._load_data_internal()
@@ -963,8 +1285,8 @@ class AppState(rx.State):
     @rx.var
     def my_messages_with_details(self) -> List[Dict[str, Any]]:
         msgs = []
-        for msg in self.my_messages:
-            order = next((o for o in self.my_orders if o.id == msg.order_id), None)
+        for msg in self._my_messages:
+            order = next((o for o in self._my_orders if o.id == msg.order_id), None)
             items_summary = order.items_summary if order else "Unknown Items"
             msgs.append({
                 "id": msg.id,
@@ -978,24 +1300,38 @@ class AppState(rx.State):
         return msgs
 
     @rx.var
-    def filtered_admin_products(self) -> List[Product]:
+    def filtered_admin_products(self) -> List[Dict[str, Any]]:
+        base = [p for p in self._products if not p.is_gallery_only]
         q = self.admin_search.strip().lower()
-        if not q: return self.products
-        return [p for p in self.products if q in p.name.lower() or q in p.description.lower() or q in p.status_tag.lower()]
+        if q:
+            base = [p for p in base if q in p.name.lower() or q in p.description.lower() or q in p.status_tag.lower()]
+        return [
+            {
+                "id": p.id,
+                "name": p.name,
+                "description": p.description,
+                "price": p.price,
+                "stock": p.stock,
+                "image_url": p.image_url,
+                "status_tag": p.status_tag,
+                "is_archived": p.is_archived,
+            }
+            for p in base
+        ]
 
     @rx.var
     def filtered_store_products(self) -> List[Product]:
         q = self.store_search.strip().lower()
-        active = [p for p in self.products if not p.is_archived]
-        if not q: return active
-        return [p for p in active if q in p.name.lower() or q in p.description.lower()]
+        active = [p for p in self._products if not p.is_archived and not p.is_gallery_only]
+        if q:
+            active = [p for p in active if q in p.name.lower() or q in p.description.lower()]
+        return active
 
-    # ═══ NEW: Calculate Sold Count and Ratings for Storefront ═══
     @rx.var
     def store_products_with_stats(self) -> List[Dict[str, Any]]:
         q = self.store_search.strip().lower()
-        active_products = [p for p in self.products if not p.is_archived]
-        
+        active_products = [p for p in self._products if not p.is_archived and not p.is_gallery_only]
+
         if q:
             active_products = [p for p in active_products if q in p.name.lower() or q in p.description.lower()]
 
@@ -1003,24 +1339,22 @@ class AppState(rx.State):
         for p in active_products:
             total_sold = 0
             ratings = []
-            
-            # Loop through all orders to find this product
-            for order in self.orders:
+
+            for order in self._orders:
                 if order.status == "Cancelled":
                     continue
-                    
+
                 raw_items = json.loads(order.items_json) if order.items_json else []
                 for item in raw_items:
                     if item.get("name") == p.name:
                         total_sold += item.get("qty", 0)
                         if order.rating and order.rating > 0:
                             ratings.append(order.rating)
-                        break # Move to next order
-            
+                        break
+
             avg_rating = sum(ratings) / len(ratings) if ratings else 0.0
             review_count = len(ratings)
 
-            # Append product data with stats
             result.append({
                 "id": p.id,
                 "name": p.name,
@@ -1037,72 +1371,96 @@ class AppState(rx.State):
 
     @rx.var
     def low_stock_products(self) -> List[Product]:
-        return [p for p in self.products if p.status_tag == "Low Stock" and not p.is_archived]
+        return [p for p in self._products if p.status_tag == "Low Stock" and not p.is_archived]
 
     @rx.var
     def out_of_stock_products(self) -> List[Product]:
-        return [p for p in self.products if p.status_tag == "Out of Stock" and not p.is_archived]
+        return [p for p in self._products if p.status_tag == "Out of Stock" and not p.is_archived]
 
     @rx.var
     def recent_orders(self) -> List[Order]:
-        return self.orders[:5]
+        return self._orders[:5]
 
     @rx.var
-    def total_products_count(self) -> int: return len(self.products)
+    def total_products_count(self) -> int: return len(self._products)
+
     @rx.var
     def low_stock_count(self) -> int: return len(self.low_stock_products)
+
     @rx.var
     def out_of_stock_count(self) -> int: return len(self.out_of_stock_products)
+
     @rx.var
-    def total_orders_count(self) -> int: return len(self.orders)
+    def total_orders_count(self) -> int: return len(self._orders)
+
     @rx.var
-    def total_revenue(self) -> str: return f"{sum(o.total_price for o in self.orders):,.2f}"
+    def total_revenue(self) -> str: return f"{sum(o.total_price for o in self._orders):,.2f}"
 
     # ================= ADMIN CRUD =================
     async def add_product(self, form_data: dict):
         try:
             name = form_data.get("name", "").strip()
-            desc = form_data.get("description", "").strip()
-            price = float(form_data.get("price", 0))
-            stock = int(form_data.get("stock", 0))
-            
-            image_url = self.add_matched_image
-            if not image_url and self.available_images:
-                image_url = self.available_images[0]
-                
+            if self.add_mode == "item":
+                desc = form_data.get("description", "").strip() or "Available Today"
+                price = float(form_data.get("price", 0) or 0)
+                stock = float(form_data.get("stock", 10) or 10)
+            else:
+                desc = form_data.get("description", "").strip()
+                price = float(form_data.get("price", 0))
+                stock = float(form_data.get("stock", 0))
+
+            uploaded_or_matched = self._uploaded_image_data
+
             if not name or price < 0 or stock < 0:
                 yield rx.toast.error("Please enter valid product details.")
                 return
         except ValueError:
             yield rx.toast.error("Price and Stock must be valid numbers.")
             return
+
         tag = self._get_auto_tag(stock)
         async with rx.asession() as session:
-            # Check if product already exists
-            existing = (await session.exec(select(Product).where(Product.name == name))).first()
+            existing = (await session.exec(select(Product).where(Product.name.ilike(name)))).first()
             if existing:
                 existing.description = desc
                 existing.price = price
                 existing.stock += stock
-                existing.image_url = image_url
+                if uploaded_or_matched:
+                    existing.image_url = uploaded_or_matched
                 existing.is_archived = False
                 existing.status_tag = self._get_auto_tag(existing.stock)
+                if self.add_mode == "product":
+                    existing.is_gallery_only = False
                 session.add(existing)
             else:
-                new_item = Product(name=name, description=desc, price=price, stock=stock, image_url=image_url, is_archived=False, status_tag=tag)
+                image_url = uploaded_or_matched
+                new_item = Product(
+                    name=name,
+                    description=desc,
+                    price=price,
+                    stock=stock,
+                    image_url=image_url,
+                    is_archived=False,
+                    status_tag=tag,
+                    is_gallery_only=(self.add_mode == "item")
+                )
                 session.add(new_item)
-                
-            self._create_notification(session, "all", "New Item Alert! 🎉", f"A new fruit '{name}' is now available for ₱{price:.2f}!")
+
+            if self.add_mode == "product":
+                self._create_notification(session, "all", "New Item Alert! 🎉", f"A new fruit '{name}' is now available for ₱{price:.2f}!")
             await session.commit()
-        
+
         self.is_add_open = False
-        self.add_name = "" 
+        self.add_name = ""
+        self.is_add_dropdown_open = False
+        self._uploaded_image_data = ""
+        self.add_mode = "product"
         await self._load_data_internal()
         yield
         yield rx.toast.success(f"Added '{name}' to inventory.")
 
     def open_edit_modal(self, product_id: int):
-        for p in self.products:
+        for p in self._products:
             if p.id == product_id:
                 self.edit_id = p.id
                 self.edit_name = p.name
@@ -1117,7 +1475,7 @@ class AppState(rx.State):
     async def save_edit(self):
         try:
             price = float(self.edit_price)
-            stock = int(self.edit_stock)
+            stock = float(self.edit_stock)
             if not self.edit_name.strip() or price < 0 or stock < 0:
                 yield rx.toast.error("Please enter valid product details.")
                 return
@@ -1135,14 +1493,14 @@ class AppState(rx.State):
                 product.image_url = self.edit_image_url
                 product.status_tag = self._get_auto_tag(stock)
                 session.add(product)
-                
+
                 if old_stock <= 0 and stock > 0:
                     self._create_notification(session, "all", "Restock Alert! 🍎", f"'{product.name}' is back in stock!")
                 elif stock <= 0 and old_stock > 0:
                     self._create_notification(session, "all", "Out of Stock ⚠️", f"'{product.name}' is now out of stock.")
                 elif stock <= 5 and old_stock > 5:
                     self._create_notification(session, "all", "Low Stock Alert ⚠️", f"'{product.name}' is running low on stock. Grab yours now!")
-                
+
                 await session.commit()
         self.is_edit_open = False
         await self._load_data_internal()
@@ -1202,18 +1560,18 @@ class AppState(rx.State):
                 self.cart_alert_status = ""
                 return
             current_qty = self.cart.get(product_id, 0)
-            if current_qty + 1 > product.stock:
+            if current_qty + 0.5 > product.stock:
                 self.cart_alert_status = "error"
-                self.cart_alert_message = f"Cannot exceed available stock ({product.stock})."
+                self.cart_alert_message = f"Cannot exceed available stock ({product.stock:g} kg)."
                 yield
                 await asyncio.sleep(2)
                 self.cart_alert_status = ""
                 return
-            self.cart[product_id] = current_qty + 1
+            self.cart[product_id] = current_qty + 0.5
             if product_id not in self.selected_cart_ids:
                 self.selected_cart_ids.append(product_id)
             self.cart_alert_status = "success"
-            self.cart_alert_message = f"Added {product.name} to basket!"
+            self.cart_alert_message = f"Added 0.5 kg of {product.name} to basket!"
             yield
             await asyncio.sleep(2)
             self.cart_alert_status = ""
@@ -1248,8 +1606,8 @@ class AppState(rx.State):
 
     async def decrement_cart(self, product_id: int):
         if product_id in self.cart:
-            if self.cart[product_id] > 1:
-                self.cart[product_id] -= 1
+            if self.cart[product_id] > 0.5:
+                self.cart[product_id] -= 0.5
             else:
                 del self.cart[product_id]
                 if product_id in self.selected_cart_ids:
@@ -1264,13 +1622,13 @@ class AppState(rx.State):
             return rx.toast.info("Item removed from cart.")
 
     @rx.var
-    def cart_count(self) -> int:
-        return sum(self.cart.values())
+    def cart_count(self) -> float:
+        return sum(self.cart.values(), 0.0)
 
     @rx.var
     def cart_items_detailed(self) -> List[Dict[str, Any]]:
         items = []
-        product_map = {p.id: p for p in self.products}
+        product_map = {p.id: p for p in self._products}
         for pid, qty in self.cart.items():
             if pid in product_map:
                 p = product_map[pid]
@@ -1278,8 +1636,8 @@ class AppState(rx.State):
                     "id": str(p.id),
                     "name": p.name,
                     "description": p.description,
-                    "price": f"₱{p.price:,.2f}",
-                    "qty": str(qty),
+                    "price": f"₱{p.price:,.2f}/kg",
+                    "qty": f"{qty:g} kg",
                     "subtotal": f"₱{p.price * qty:,.2f}",
                     "current_stock": str(p.stock),
                     "is_selected": pid in self.selected_cart_ids,
@@ -1289,7 +1647,7 @@ class AppState(rx.State):
 
     @rx.var
     def cart_has_out_of_stock(self) -> bool:
-        product_map = {p.id: p for p in self.products}
+        product_map = {p.id: p for p in self._products}
         for pid, qty in self.cart.items():
             if pid in self.selected_cart_ids and pid in product_map and product_map[pid].stock <= 0:
                 return True
@@ -1298,15 +1656,15 @@ class AppState(rx.State):
     @rx.var
     def selected_cart_total(self) -> str:
         total = 0.0
-        product_map = {p.id: p for p in self.products}
+        product_map = {p.id: p for p in self._products}
         for pid, qty in self.cart.items():
             if pid in self.selected_cart_ids and pid in product_map:
                 total += product_map[pid].price * qty
         return f"₱{total:,.2f}"
 
     @rx.var
-    def selected_cart_count(self) -> int:
-        return sum(qty for pid, qty in self.cart.items() if pid in self.selected_cart_ids)
+    def selected_cart_count(self) -> float:
+        return sum((qty for pid, qty in self.cart.items() if pid in self.selected_cart_ids), 0.0)
 
     # ================= CHECKOUT =================
     async def place_order(self):
@@ -1360,7 +1718,7 @@ class AppState(rx.State):
         self.last_order_id = f"SHP-{random.randint(100000, 999999)}"
 
         order_items = []
-        product_map = {p.id: p for p in self.products}
+        product_map = {p.id: p for p in self._products}
         for pid, qty in self.cart.items():
             if pid in self.selected_cart_ids and pid in product_map:
                 p = product_map[pid]
@@ -1381,9 +1739,9 @@ class AppState(rx.State):
                     product.stock -= qty
                     product.status_tag = self._get_auto_tag(product.stock)
                     session.add(product)
-                    summary_parts.append(f"{qty}x {product.name}")
+                    summary_parts.append(f"{qty:g} kg {product.name}")
                     total_cost += product.price * qty
-                    
+
                     if product.stock <= 0 and old_stock > 0:
                         self._create_notification(session, "all", "Out of Stock ⚠️", f"'{product.name}' just sold out.")
                     elif product.stock <= 5 and old_stock > 5:
@@ -1405,14 +1763,14 @@ class AppState(rx.State):
                 items_json=json.dumps(order_items)
             )
             session.add(new_order)
-            
+
             self._create_notification(session, self.username, "Order Placed 🛍️", f"Your order {self.last_order_id} for ₱{total_cost:,.2f} has been placed successfully!")
-            
+
             await session.commit()
 
         self.checkout_step = "success"
         self.last_order_message = f"Order {self.last_order_id} placed successfully!"
-        
+
         for pid in list(self.selected_cart_ids):
             if pid in self.cart:
                 del self.cart[pid]
@@ -1453,7 +1811,6 @@ class AppState(rx.State):
         yield
         yield rx.toast.success("Thank you for your rating!")
 
-    # ═══ NEW: Mark Order as Received ═══
     async def mark_as_received(self, order_id: int):
         async with rx.asession() as session:
             order = await session.get(Order, order_id)
@@ -1465,15 +1822,14 @@ class AppState(rx.State):
         yield
         yield rx.toast.success("Order received! You can now rate it.")
 
-    # ═══ UPDATED: cancel_order now uses the state variable ═══
     async def cancel_order(self):
         if self.cancel_order_id == 0:
             return
-            
+
         order_id = self.cancel_order_id
         self.is_cancel_open = False
         self.cancel_order_id = 0
-        
+
         async with rx.asession() as session:
             order = await session.get(Order, order_id)
             if order:
@@ -1485,10 +1841,10 @@ class AppState(rx.State):
                         product.stock += item["qty"]
                         product.status_tag = self._get_auto_tag(product.stock)
                         session.add(product)
-                        
+
                         if old_stock <= 0 and product.stock > 0:
                             self._create_notification(session, "all", "Restock Alert! 🍎", f"'{product.name}' is back in stock due to an order cancellation.")
-                            
+
                 order.status = "Cancelled"
                 order.cancellation_details = f"Cancelled by user on {datetime.now().strftime('%b %d, %Y at %I:%M %p')}"
                 session.add(order)
@@ -1525,16 +1881,18 @@ class AppState(rx.State):
     def my_orders_with_items(self) -> List[Dict[str, Any]]:
         parsed_orders = []
         tab = self.current_order_tab
-        for order in self.my_orders:
+        for order in self._my_orders:
             raw_items = json.loads(order.items_json) if order.items_json else []
             items_text = ""
             for item in raw_items:
-                items_text += f"{item.get('qty', 0)}x {item.get('name', '')} - ₱{item.get('subtotal', 0):,.2f}\n"
+                items_text += f"{item.get('qty', 0):g} kg {item.get('name', '')} - ₱{item.get('subtotal', 0):,.2f}\n"
             payment_status = f"PAID via {order.payment_method}" if order.payment_method != "Cash on Delivery" else "Cash on Delivery"
             if tab == "All":
                 show = True
             elif tab == "To Rate":
-                show = (order.status == "To Rate") and (order.rating == 0) # <-- UPDATED to "To Rate"
+                show = (order.status == "To Rate") and (order.rating == 0)
+            elif tab == "Completed":
+                show = order.status == "Complete"
             else:
                 show = tab == order.status
             if show:
@@ -1565,3 +1923,45 @@ class AppState(rx.State):
         start = (self.current_page - 1) * 10
         end = start + 10
         return self.my_orders_with_items[start:end]
+
+    @rx.var
+    def admin_inventory_total_pages(self) -> int:
+        total_items = len(self.filtered_admin_products)
+        return max(1, math.ceil(total_items / 10))
+
+    @rx.var
+    def paginated_admin_products(self) -> List[Dict[str, Any]]:
+        items = self.filtered_admin_products
+        total_pages = max(1, math.ceil(len(items) / 10))
+        page = min(max(1, self.admin_inventory_page), total_pages)
+        start = (page - 1) * 10
+        end = start + 10
+        return items[start:end]
+
+    @rx.var
+    def admin_gallery_total_pages(self) -> int:
+        total_items = len(self.gallery_items)
+        return max(1, math.ceil(total_items / 10))
+
+    @rx.var
+    def paginated_gallery_items(self) -> List[Dict[str, Any]]:
+        items = self.gallery_items
+        total_pages = max(1, math.ceil(len(items) / 10))
+        page = min(max(1, self.admin_gallery_page), total_pages)
+        start = (page - 1) * 10
+        end = start + 10
+        return items[start:end]
+
+    @rx.var
+    def admin_orders_total_pages(self) -> int:
+        total_items = len(self._orders)
+        return max(1, math.ceil(total_items / 10))
+
+    @rx.var
+    def paginated_admin_orders(self) -> List[Order]:
+        items = self._orders
+        total_pages = max(1, math.ceil(len(items) / 10))
+        page = min(max(1, self.admin_orders_page), total_pages)
+        start = (page - 1) * 10
+        end = start + 10
+        return items[start:end]

@@ -75,46 +75,105 @@ def admin_orders_page() -> rx.Component:
         
         navbar("orders"),
         rx.vstack(
-            rx.hstack(
-                rx.vstack(
-                    rx.hstack(
-                        rx.icon("scroll-text", size=20, color="#a78bfa"),
-                        rx.heading("ORDER MONITORING", size="8", weight="bold", letter_spacing="0.02em", color="#fafafa"),
-                        spacing="2",
-                        align="center",
+            rx.box(
+                rx.hstack(
+                    rx.vstack(
+                        rx.hstack(
+                            rx.icon("scroll-text", size=20, color="#a78bfa"),
+                            rx.heading("ORDER MONITORING", size="8", weight="bold", letter_spacing="0.02em", color="#fafafa"),
+                            spacing="2",
+                            align="center",
+                        ),
+                        rx.text("Track order statuses, update shipping progress, and view customer ratings.", size="2", color="#a1a1aa"),
+                        spacing="1",
                     ),
-                    rx.text("Track order statuses, update shipping progress, and view customer ratings.", size="2", color="#a1a1aa"),
-                    spacing="1",
-                ),
-                rx.spacer(),
-                rx.button(
-                    rx.icon("rotate-cw", size=15),
-                    "Sync",
-                    on_click=AppState.load_data,
-                    variant="outline",
-                    color_scheme="violet",
-                    cursor="pointer",
-                    border_radius="10px",
+                    rx.spacer(),
+                    rx.button(
+                        rx.icon("rotate-cw", size=15),
+                        "Sync",
+                        on_click=AppState.load_data,
+                        variant="outline",
+                        color_scheme="violet",
+                        cursor="pointer",
+                        border_radius="10px",
+                    ),
+                    width="100%",
+                    align="end",
                 ),
                 width="100%",
-                align="end",
+                padding="2.25em 2.5em",
+                border_radius="18px",
+                bg="linear-gradient(120deg, #1e1b4b 0%, #4c1d95 50%, #7c3aed 100%)",
+                border="1px solid rgba(139, 92, 246, 0.5)",
+                box_shadow="0 20px 50px -20px rgba(139, 92, 246, 0.6)",
             ),
             rx.box(
-                rx.table.root(
-                    rx.table.header(
-                        rx.table.row(
-                            rx.table.column_header_cell("Order ID"),
-                            rx.table.column_header_cell("Customer"),
-                            rx.table.column_header_cell("Items Purchased"),
-                            rx.table.column_header_cell("Total"),
-                            rx.table.column_header_cell("Status"),
-                            rx.table.column_header_cell("Rating"),
-                            rx.table.column_header_cell("Update Status"),
-                        )
+                rx.vstack(
+                    rx.table.root(
+                        rx.table.header(
+                            rx.table.row(
+                                rx.table.column_header_cell("Order ID"),
+                                rx.table.column_header_cell("Customer"),
+                                rx.table.column_header_cell("Items Purchased"),
+                                rx.table.column_header_cell("Total"),
+                                rx.table.column_header_cell("Status"),
+                                rx.table.column_header_cell("Rating"),
+                                rx.table.column_header_cell("Update Status"),
+                            )
+                        ),
+                        rx.table.body(
+                            rx.foreach(AppState.paginated_admin_orders, order_row)
+                        ),
+                        width="100%",
+                        variant="surface",
                     ),
-                    rx.table.body(rx.foreach(AppState.orders, order_row)),
+                    # ═══ PAGINATION CONTROLS ═══
+                    rx.hstack(
+                        rx.button(
+                            rx.icon("chevron-left", size=16),
+                            "Previous",
+                            on_click=AppState.prev_admin_orders_page,
+                            disabled=AppState.admin_orders_page == 1,
+                            variant="soft",
+                            color_scheme="violet",
+                            size="2",
+                            cursor=rx.cond(
+                                AppState.admin_orders_page == 1,
+                                "not-allowed",
+                                "pointer",
+                            ),
+                        ),
+                        rx.text(
+                            "Page "
+                            + AppState.admin_orders_page.to_string()
+                            + " of "
+                            + AppState.admin_orders_total_pages.to_string(),
+                            size="2",
+                            color="#a1a1aa",
+                            weight="medium",
+                        ),
+                        rx.button(
+                            "Next",
+                            rx.icon("chevron-right", size=16),
+                            on_click=AppState.next_admin_orders_page,
+                            disabled=AppState.admin_orders_page >= AppState.admin_orders_total_pages,
+                            variant="soft",
+                            color_scheme="violet",
+                            size="2",
+                            cursor=rx.cond(
+                                AppState.admin_orders_page >= AppState.admin_orders_total_pages,
+                                "not-allowed",
+                                "pointer",
+                            ),
+                        ),
+                        width="100%",
+                        justify="between",
+                        align="center",
+                        margin_top="1em",
+                        padding_x="1em",
+                    ),
                     width="100%",
-                    variant="surface",
+                    spacing="4",
                 ),
                 padding="1.5em",
                 bg="rgba(24, 24, 27, 0.7)",
@@ -123,11 +182,26 @@ def admin_orders_page() -> rx.Component:
                 width="100%",
             ),
             max_width="100%",
-            padding_x="4em",
-            margin="0 auto",
+            padding_x=rx.breakpoints(initial="1em", md="4em"),
+            margin_left=rx.breakpoints(
+                initial="0",
+                md=rx.cond(AppState.is_sidebar_open, "18rem", "5rem"),
+            ),
+            margin_right="0",
+            margin_top="0",
+            margin_bottom="0",
             padding_y="2em",
             spacing="6",
-            width="100%",
+            width=rx.breakpoints(
+                initial="100%",
+                md=rx.cond(
+                    AppState.is_sidebar_open,
+                    "calc(100% - 18rem)",
+                    "calc(100% - 5rem)",
+                ),
+            ),
+            box_sizing="border-box",
+            transition="all 0.3s ease-in-out",
         ),
         min_height="100vh",
     )

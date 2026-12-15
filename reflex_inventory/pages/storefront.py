@@ -12,10 +12,10 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
                 rx.center(
                     rx.cond(
                         item["image_url"] != "",
-                        rx.image(src=item["image_url"], height="150px", width="100%", object_fit="cover"),
-                        rx.icon("apple", size=48, color="#c4b5fd", opacity="0.85")
+                        rx.image(src=rx.get_upload_url(item["image_url"].to(str)), height="210px", width="100%", object_fit="cover"),
+                        rx.icon("apple", size=64, color="#c4b5fd", opacity="0.85")
                     ),
-                    height="150px",
+                    height="210px",
                     width="100%",
                     bg="radial-gradient(circle at 50% 40%, rgba(139, 92, 246, 0.28) 0%, rgba(24, 24, 27, 0.9) 70%)",
                 ),
@@ -24,8 +24,8 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
                 width="100%",
             ),
             rx.vstack(
-                rx.heading(item["name"], size="4", weight="bold", color="#fafafa", trim="normal"),
-                rx.text(item["description"], size="2", color="#a1a1aa", min_height="38px", line_height="1.4"),
+                rx.heading(item["name"], size="6", font_size="22px", weight="bold", color="#fafafa", trim="normal"),
+                rx.text(item["description"], size="3", font_size="14px", color="#a1a1aa", min_height="60px", line_height="1.5"),
                 
                 # ═══ Ratings and Sold Count ═══
                 rx.hstack(
@@ -34,16 +34,16 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
                             range(5),
                             lambda i: rx.icon(
                                 "star",
-                                size=12,
+                                size=16,
                                 fill=rx.cond(i < item["avg_rating"].to(float), "currentColor", "none"),
                                 color=rx.cond(i < item["avg_rating"].to(float), "#f59e0b", "#3f3f46"),
                             )
                         ),
-                        spacing="0",
+                        spacing="1",
                     ),
-                    rx.text(item["avg_rating"].to_string() + " (" + item["review_count"].to_string() + ")", size="1", color="#a1a1aa"),
+                    rx.text(item["avg_rating"].to_string() + " (" + item["review_count"].to_string() + ")", size="2", font_size="14px", color="#a1a1aa", weight="medium"),
                     rx.spacer(),
-                    rx.text(item["total_sold"].to_string() + " sold", size="1", color="#4ade80", weight="medium"),
+                    rx.text(item["total_sold"].to_string() + " sold", size="2", font_size="14px", color="#4ade80", weight="bold"),
                     width="100%",
                     align="center",
                     padding_y="0.2em",
@@ -52,42 +52,45 @@ def loot_card(item: Dict[str, Any]) -> rx.Component:
                 rx.box(height="1px", width="100%", bg="rgba(139, 92, 246, 0.2)"),
                 rx.hstack(
                     rx.vstack(
-                        rx.text("PRICE", size="1", color="#71717a", weight="bold", letter_spacing="0.1em"),
-                        rx.text("₱" + item["price"].to_string(), weight="bold", size="5", color="#fafafa", font_family="'JetBrains Mono', monospace"),
-                        spacing="0",
+                        rx.text("PRICE / KG", size="2", font_size="12px", color="#71717a", weight="bold", letter_spacing="0.08em"),
+                        rx.text("₱" + item["price"].to_string() + "/kg", weight="bold", size="7", font_size="26px", color="#fafafa", font_family="'JetBrains Mono', monospace"),
+                        spacing="1",
                     ),
                     rx.spacer(),
                     rx.badge(
                         rx.cond(
-                            item["stock"].to(int) > 0, 
-                            item["stock"].to_string() + " IN STOCK", 
+                            item["stock"].to(float) > 0, 
+                            item["stock"].to_string() + " kg LEFT", 
                             "OUT OF STOCK"
                         ),
                         color_scheme=rx.cond(item["stock"].to(int) > 5, "green", rx.cond(item["stock"].to(int) > 0, "orange", "gray")),
                         variant="solid",
-                        size="1",
+                        size="2",
+                        font_size="13px",
                         radius="full",
                     ),
                     width="100%",
                     align="end",
                 ),
                 rx.button(
-                    rx.icon("shopping-basket", size=16),
+                    rx.icon("shopping-basket", size=20),
                     rx.cond(item["stock"].to(int) > 0, "ADD TO BASKET", "SOLD OUT"),
                     on_click=lambda: AppState.open_add_to_cart_modal(item["id"].to(int)),
                     disabled=item["stock"].to(int) <= 0,
                     width="100%",
-                    size="3",
-                    margin_top="0.5em",
+                    size="4",
+                    font_size="15px",
+                    height="48px",
+                    margin_top="0.6em",
                     cursor="pointer",
                     bg=rx.cond(item["stock"].to(int) > 0, "linear-gradient(135deg, #8b5cf6, #7c3aed)", "rgba(63, 63, 70, 0.6)"),
                     color="white",
                     weight="bold",
-                    letter_spacing="0.08em",
+                    letter_spacing="0.06em",
                     border_radius="10px",
                     box_shadow=rx.cond(item["stock"].to(int) > 0, "0 0 20px rgba(139, 92, 246, 0.4)", "none"),
                 ),
-                padding="1.15em",
+                padding="1.5em",
                 spacing="3",
                 width="100%",
             ),
@@ -132,7 +135,7 @@ def add_to_cart_dialog() -> rx.Component:
                     rx.center(
                         rx.cond(
                             AppState.selected_product_image_url != "",
-                            rx.image(src=AppState.selected_product_image_url, width="100px", height="100px", border_radius="10px", object_fit="cover"),
+                            rx.image(src=rx.get_upload_url(AppState.selected_product_image_url), width="100px", height="100px", border_radius="10px", object_fit="cover"),
                             rx.icon("apple", size=40, color="#c4b5fd"),
                         ),
                         width="100px",
@@ -143,8 +146,8 @@ def add_to_cart_dialog() -> rx.Component:
                         flex_shrink="0",
                     ),
                     rx.vstack(
-                        rx.text(f"₱{AppState.selected_product_price:.2f}", weight="bold", size="6", color="#f87171"),
-                        rx.text(f"Stock: {AppState.selected_product_stock}", size="2", color="#a1a1aa"),
+                        rx.text(f"₱{AppState.selected_product_price:.2f} / kg", weight="bold", size="6", color="#f87171"),
+                        rx.text(f"Stock: {AppState.selected_product_stock} kg left", size="2", color="#a1a1aa"),
                         rx.text(AppState.selected_product_name, size="2", color="#fafafa", weight="medium"),
                         spacing="1",
                         align="start",
@@ -164,7 +167,7 @@ def add_to_cart_dialog() -> rx.Component:
                     border_bottom="1px solid rgba(139, 92, 246, 0.1)",
                 ),
                 rx.hstack(
-                    rx.text("Quantity", size="3", color="#fafafa"),
+                    rx.text("Weight (kg)", size="3", color="#fafafa"),
                     rx.spacer(),
                     rx.hstack(
                         rx.button(
@@ -311,7 +314,7 @@ def storefront_page() -> rx.Component:
                 AppState.store_products_with_stats.length() > 0,
                 rx.grid(
                     rx.foreach(AppState.store_products_with_stats, loot_card),
-                    columns=rx.breakpoints(initial="1", sm="2", md="3", lg="4"),
+                    columns="repeat(auto-fill, minmax(300px, 1fr))",
                     spacing="5",
                     width="100%",
                 ),
@@ -331,11 +334,34 @@ def storefront_page() -> rx.Component:
                 ),
             ),
             max_width="100%",
-            padding_x="4em",
-            margin="0 auto",
+            padding_x=rx.breakpoints(initial="1em", md="4em"),
+            margin_left=rx.breakpoints(
+                initial="0",
+                md=rx.cond(
+                    AppState.role != "admin",
+                    rx.cond(AppState.is_sidebar_open, "18rem", "5rem"),
+                    "0",
+                ),
+            ),
+            margin_right="0",
+            margin_top="0",
+            margin_bottom="0",
             padding_y="2em",
             spacing="6",
-            width="100%",
+            width=rx.breakpoints(
+                initial="100%",
+                md=rx.cond(
+                    AppState.role != "admin",
+                    rx.cond(
+                        AppState.is_sidebar_open,
+                        "calc(100% - 18rem)",
+                        "calc(100% - 5rem)",
+                    ),
+                    "100%",
+                ),
+            ),
+            box_sizing="border-box",
+            transition="all 0.3s ease-in-out",
         ),
         
         add_to_cart_dialog(),

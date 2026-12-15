@@ -139,29 +139,37 @@ def admin_messages_page() -> rx.Component:
         
         navbar("messages"),
         rx.vstack(
-            rx.hstack(
-                rx.vstack(
-                    rx.hstack(
-                        rx.icon("message-square", size=20, color="#a78bfa"),
-                        rx.heading("MESSAGE INBOX", size="8", weight="bold", letter_spacing="0.02em", color="#fafafa"),
-                        spacing="2",
-                        align="center",
+            rx.box(
+                rx.hstack(
+                    rx.vstack(
+                        rx.hstack(
+                            rx.icon("message-square", size=20, color="#a78bfa"),
+                            rx.heading("MESSAGE INBOX", size="8", weight="bold", letter_spacing="0.02em", color="#fafafa"),
+                            spacing="2",
+                            align="center",
+                        ),
+                        rx.text("View and respond to inquiries sent by your customers.", size="2", color="#a1a1aa"),
+                        spacing="1",
                     ),
-                    rx.text("View and respond to inquiries sent by your customers.", size="2", color="#a1a1aa"),
-                    spacing="1",
-                ),
-                rx.spacer(),
-                rx.button(
-                    rx.icon("rotate-cw", size=15),
-                    "Sync",
-                    on_click=AppState.load_data,
-                    variant="outline",
-                    color_scheme="violet",
-                    cursor="pointer",
-                    border_radius="10px",
+                    rx.spacer(),
+                    rx.button(
+                        rx.icon("rotate-cw", size=15),
+                        "Sync",
+                        on_click=AppState.load_data,
+                        variant="outline",
+                        color_scheme="violet",
+                        cursor="pointer",
+                        border_radius="10px",
+                    ),
+                    width="100%",
+                    align="end",
                 ),
                 width="100%",
-                align="end",
+                padding="2.25em 2.5em",
+                border_radius="18px",
+                bg="linear-gradient(120deg, #1e1b4b 0%, #4c1d95 50%, #7c3aed 100%)",
+                border="1px solid rgba(139, 92, 246, 0.5)",
+                box_shadow="0 20px 50px -20px rgba(139, 92, 246, 0.6)",
                 margin_bottom="2em",
             ),
             
@@ -206,11 +214,26 @@ def admin_messages_page() -> rx.Component:
             ),
             
             max_width="100%",
-            padding_x="4em",
-            margin="0 auto",
+            padding_x=rx.breakpoints(initial="1em", md="4em"),
+            margin_left=rx.breakpoints(
+                initial="0",
+                md=rx.cond(AppState.is_sidebar_open, "18rem", "5rem"),
+            ),
+            margin_right="0",
+            margin_top="0",
+            margin_bottom="0",
             padding_y="2em",
             spacing="6",
-            width="100%",
+            width=rx.breakpoints(
+                initial="100%",
+                md=rx.cond(
+                    AppState.is_sidebar_open,
+                    "calc(100% - 18rem)",
+                    "calc(100% - 5rem)",
+                ),
+            ),
+            box_sizing="border-box",
+            transition="all 0.3s ease-in-out",
         ),
         min_height="100vh",
     )

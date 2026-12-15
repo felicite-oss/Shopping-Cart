@@ -71,20 +71,19 @@ def login_page() -> rx.Component:
 
             # --- MAIN LOGIN CARD ---
             rx.vstack(
-                # ═══ FIXED HEIGHT WRAPPER FOR LOGO ═══
+                # ═══ LOGO WRAPPER (auto height so it never overlaps the text) ═══
                 rx.center(
                     rx.image(
-                        src="/LOGO.png",
-                        height="250px",  # You can adjust this freely
+                        src="/LOGODASH.png",
+                        height="170px",      # logo size — adjust if needed
                         width="auto",
                         object_fit="contain",
                     ),
-                    height="110px", # This reserves the space so the card doesn't move
                     width="100%",
+                    margin_bottom="0.5em",
                 ),
-                
+
                 rx.vstack(
-                    rx.heading("FRUITiE", size="7", weight="bold", letter_spacing="0.08em", color="#fafafa"),
                     rx.text(
                         "FRESH FRUIT MARKET • v1.0",
                         size="1",
@@ -92,7 +91,7 @@ def login_page() -> rx.Component:
                         weight="bold",
                         letter_spacing="0.15em",
                     ),
-                    spacing="1",
+                    spacing="0",
                     align="center",
                 ),
                 rx.box(height="1px", width="100%", bg="rgba(139, 92, 246, 0.25)", margin_y="0.5em"),
