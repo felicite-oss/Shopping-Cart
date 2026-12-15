@@ -17,6 +17,10 @@ from .models import Product, Order, User, Message, Notification
 # Preload Windows registry mimetypes before event loop starts
 mimetypes.init()
 
+# Run schema check + legacy image migration only once per process
+_SCHEMA_READY = False
+_MIGRATION_DONE = False
+
 
 def _is_valid_email(email: str) -> bool:
     pattern = r"^[\w\.-]+@[\w\.-]+\.\w+$"
@@ -40,7 +44,7 @@ def _lists_differ(old_list, new_list) -> bool:
     if len(old_list) != len(new_list):
         return True
     for a, b in zip(old_list, new_list):
-        if a.model_dump() != b.model_dump():
+        if a != b:
             return True
     return False
 
@@ -225,8 +229,8 @@ class AppState(rx.State):
     def all_messages(self) -> List[Message]:
         return self._all_messages
 
-    def _save_data_uri_to_file(self, data_uri: str) -> str:
-        """Convert a base64 data URI into a file under assets/uploads and return /uploads/..."""
+    async def _save_data_uri_to_file(self, data_uri: str) -> str:
+        """Convert a base64 data URI into a file under assets/uploads and return the filename."""
         try:
             header, b64data = data_uri.split(",", 1)
             mime = header.split(";")[0].replace("data:", "")
@@ -238,13 +242,17 @@ class AppState(rx.State):
                 "image/webp": ".webp",
             }
             ext = ext_map.get(mime, ".png")
-            raw = base64.b64decode(b64data)
-            upload_dir = rx.get_upload_dir()
-            os.makedirs(upload_dir, exist_ok=True)
-            fname = f"img_{int(datetime.now().timestamp() * 1000)}_{os.urandom(4).hex()}{ext}"
-            with open(os.path.join(upload_dir, fname), "wb") as f:
-                f.write(raw)
-            return fname
+
+            def _write() -> str:
+                raw = base64.b64decode(b64data)
+                upload_dir = rx.get_upload_dir()
+                os.makedirs(upload_dir, exist_ok=True)
+                fname = f"img_{int(datetime.now().timestamp() * 1000)}_{os.urandom(4).hex()}{ext}"
+                with open(os.path.join(upload_dir, fname), "wb") as f:
+                    f.write(raw)
+                return fname
+
+            return await asyncio.to_thread(_write)
         except Exception:
             return data_uri
 
@@ -355,6 +363,15 @@ class AppState(rx.State):
                     "time": m.replied_at
                 })
         return formatted
+
+    @rx.var
+    def active_admin_chat_username(self) -> str:
+        if self.active_admin_chat_id == 0:
+            return ""
+        for msg in self._all_messages:
+            if msg.order_id == self.active_admin_chat_id:
+                return msg.username
+        return "Customer"
 
     async def send_admin_reply(self, form_data: dict = None):
         if not self.admin_contact_message.strip():
@@ -540,12 +557,15 @@ class AppState(rx.State):
         if ext not in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
             ext = ".png"
 
-        upload_dir = rx.get_upload_dir()
-        os.makedirs(upload_dir, exist_ok=True)
-        fname = f"img_{int(datetime.now().timestamp() * 1000)}_{os.urandom(3).hex()}{ext}"
-        with open(os.path.join(upload_dir, fname), "wb") as f:
-            f.write(data)
-        self._uploaded_image_data = fname
+        def _write() -> str:
+            upload_dir = rx.get_upload_dir()
+            os.makedirs(upload_dir, exist_ok=True)
+            fname = f"img_{int(datetime.now().timestamp() * 1000)}_{os.urandom(3).hex()}{ext}"
+            with open(os.path.join(upload_dir, fname), "wb") as f:
+                f.write(data)
+            return fname
+
+        self._uploaded_image_data = await asyncio.to_thread(_write)
 
         if not self.add_name:
             clean = (
@@ -628,11 +648,13 @@ class AppState(rx.State):
         options = []
 
         for p in self._products:
-            if p.is_archived or p.name.lower() in seen:
+            if p.name.lower() in seen:
                 continue
+            is_avail = bool(p.image_url) and (not p.is_archived) and (p.stock > 0)
             options.append({
                 "name": p.name,
                 "image": p.image_url if p.image_url else "",
+                "is_available": "1" if is_avail else "0",
             })
             seen.add(p.name.lower())
 
@@ -645,6 +667,18 @@ class AppState(rx.State):
             return opts
         typed = self.add_name.lower().replace(" ", "")
         return [o for o in opts if typed in o["name"].lower().replace(" ", "")]
+
+    @rx.var
+    def add_name_is_available(self) -> bool:
+        """True only if typed fruit exists in 'Available Fruits Today' and is available."""
+        typed = self.add_name.strip().lower()
+        if not typed:
+            return False
+        for p in self._products:
+            if p.name.strip().lower() == typed:
+                # Must have an uploaded gallery image and be active/in-stock
+                return bool(p.image_url) and (not p.is_archived) and (p.stock > 0)
+        return False
 
     # ═══ Gallery Items — only user-uploaded items ═══
     @rx.var
@@ -1024,7 +1058,7 @@ class AppState(rx.State):
 
         self.auth_loading_status = "loading"
         yield
-        await asyncio.sleep(3)
+        await asyncio.sleep(0.5)
 
         is_valid = False
         role = "user"
@@ -1163,51 +1197,68 @@ class AppState(rx.State):
         yield
 
     async def _load_data_internal(self):
+        global _SCHEMA_READY, _MIGRATION_DONE
         async with rx.asession() as session:
             # Ensure is_archived exists on existing SQLite tables (no data loss)
-            for tbl in ("message", "notification"):
-                try:
-                    res = await session.execute(text(f"PRAGMA table_info({tbl})"))
-                    cols = [row[1] for row in res.fetchall()]
-                    if "is_archived" not in cols:
-                        await session.execute(
-                            text(f"ALTER TABLE {tbl} ADD COLUMN is_archived BOOLEAN DEFAULT 0")
-                        )
-                except Exception:
-                    pass
-            await session.commit()
+            if not _SCHEMA_READY:
+                for tbl in ("message", "notification"):
+                    try:
+                        res = await session.execute(text(f"PRAGMA table_info({tbl})"))
+                        cols = [row[1] for row in res.fetchall()]
+                        if "is_archived" not in cols:
+                            await session.execute(
+                                text(f"ALTER TABLE {tbl} ADD COLUMN is_archived BOOLEAN DEFAULT 0")
+                            )
+                    except Exception:
+                        pass
+                await session.commit()
+                _SCHEMA_READY = True
 
             new_products = list((await session.exec(select(Product).order_by(Product.id.desc()))).all())
+
+            # Auto-sync status_tag with actual stock quantity
+            tags_changed = False
+            for p in new_products:
+                auto_tag = self._get_auto_tag(p.stock)
+                if p.status_tag != auto_tag:
+                    p.status_tag = auto_tag
+                    session.add(p)
+                    tags_changed = True
+            if tags_changed:
+                await session.commit()
+
             new_orders = list((await session.exec(select(Order).order_by(Order.id.desc()))).all())
             new_all_messages = list((await session.exec(select(Message).order_by(Message.id.desc()))).all())
 
             # One-time migration: normalize image_url to plain filename
-            migrated = False
-            for p in new_products:
-                if not p.image_url:
-                    continue
-                if p.image_url.startswith("data:image/"):
-                    p.image_url = self._save_data_uri_to_file(p.image_url)
-                    session.add(p)
-                    migrated = True
-                elif 'getBackendURL(env.UPLOAD)+"/' in p.image_url:
-                    p.image_url = p.image_url.split('getBackendURL(env.UPLOAD)+"/', 1)[1].rstrip('")')
-                    session.add(p)
-                    migrated = True
-                elif "/uploads/" in p.image_url:
-                    p.image_url = p.image_url.split("/uploads/", 1)[1]
-                    session.add(p)
-                    migrated = True
-                elif "/_upload/" in p.image_url:
-                    p.image_url = p.image_url.split("/_upload/", 1)[1]
-                    session.add(p)
-                    migrated = True
-                elif p.image_url.startswith("/"):
-                    p.image_url = p.image_url.lstrip("/")
-                    session.add(p)
-                    migrated = True
-            if migrated:
-                await session.commit()
+            if not _MIGRATION_DONE:
+                migrated = False
+                for p in new_products:
+                    if not p.image_url:
+                        continue
+                    if p.image_url.startswith("data:image/"):
+                        p.image_url = await self._save_data_uri_to_file(p.image_url)
+                        session.add(p)
+                        migrated = True
+                    elif 'getBackendURL(env.UPLOAD)+"/' in p.image_url:
+                        p.image_url = p.image_url.split('getBackendURL(env.UPLOAD)+"/', 1)[1].rstrip('")')
+                        session.add(p)
+                        migrated = True
+                    elif "/uploads/" in p.image_url:
+                        p.image_url = p.image_url.split("/uploads/", 1)[1]
+                        session.add(p)
+                        migrated = True
+                    elif "/_upload/" in p.image_url:
+                        p.image_url = p.image_url.split("/_upload/", 1)[1]
+                        session.add(p)
+                        migrated = True
+                    elif p.image_url.startswith("/"):
+                        p.image_url = p.image_url.lstrip("/")
+                        session.add(p)
+                        migrated = True
+                if migrated:
+                    await session.commit()
+                _MIGRATION_DONE = True
 
             if _lists_differ(self._products, new_products):
                 self._products = new_products
@@ -1304,7 +1355,12 @@ class AppState(rx.State):
         base = [p for p in self._products if not p.is_gallery_only]
         q = self.admin_search.strip().lower()
         if q:
-            base = [p for p in base if q in p.name.lower() or q in p.description.lower() or q in p.status_tag.lower()]
+            base = [
+                p for p in base
+                if q in p.name.lower()
+                or q in p.description.lower()
+                or q in self._get_auto_tag(p.stock).lower()
+            ]
         return [
             {
                 "id": p.id,
@@ -1313,7 +1369,7 @@ class AppState(rx.State):
                 "price": p.price,
                 "stock": p.stock,
                 "image_url": p.image_url,
-                "status_tag": p.status_tag,
+                "status_tag": self._get_auto_tag(p.stock),
                 "is_archived": p.is_archived,
             }
             for p in base
@@ -1362,7 +1418,7 @@ class AppState(rx.State):
                 "price": p.price,
                 "stock": p.stock,
                 "image_url": p.image_url,
-                "status_tag": p.status_tag,
+                "status_tag": self._get_auto_tag(p.stock),
                 "total_sold": total_sold,
                 "avg_rating": round(avg_rating, 1),
                 "review_count": review_count
@@ -1371,11 +1427,17 @@ class AppState(rx.State):
 
     @rx.var
     def low_stock_products(self) -> List[Product]:
-        return [p for p in self._products if p.status_tag == "Low Stock" and not p.is_archived]
+        return [
+            p for p in self._products
+            if self._get_auto_tag(p.stock) == "Low Stock" and not p.is_archived
+        ]
 
     @rx.var
     def out_of_stock_products(self) -> List[Product]:
-        return [p for p in self._products if p.status_tag == "Out of Stock" and not p.is_archived]
+        return [
+            p for p in self._products
+            if self._get_auto_tag(p.stock) == "Out of Stock" and not p.is_archived
+        ]
 
     @rx.var
     def recent_orders(self) -> List[Order]:
@@ -1421,30 +1483,50 @@ class AppState(rx.State):
         tag = self._get_auto_tag(stock)
         async with rx.asession() as session:
             existing = (await session.exec(select(Product).where(Product.name.ilike(name)))).first()
-            if existing:
+
+            if self.add_mode == "product":
+                # Must already exist in Available Fruits Today (has image, active, in stock)
+                if not existing or not existing.image_url or existing.is_archived or existing.stock <= 0:
+                    yield rx.toast.error(
+                        f"'{name}' is not in 'Available Fruits Today'. Please click ADD ITEM first to add it."
+                    )
+                    return
+
                 existing.description = desc
                 existing.price = price
                 existing.stock += stock
-                if uploaded_or_matched:
-                    existing.image_url = uploaded_or_matched
                 existing.is_archived = False
                 existing.status_tag = self._get_auto_tag(existing.stock)
-                if self.add_mode == "product":
-                    existing.is_gallery_only = False
+                existing.is_gallery_only = False
                 session.add(existing)
-            else:
-                image_url = uploaded_or_matched
-                new_item = Product(
-                    name=name,
-                    description=desc,
-                    price=price,
-                    stock=stock,
-                    image_url=image_url,
-                    is_archived=False,
-                    status_tag=tag,
-                    is_gallery_only=(self.add_mode == "item")
+
+                self._create_notification(
+                    session, "all", "New Item Alert! 🎉",
+                    f"A new fruit '{name}' is now available for ₱{price:.2f}!"
                 )
-                session.add(new_item)
+            else:
+                # ADD ITEM mode (gallery quick add)
+                if existing:
+                    existing.description = desc
+                    existing.price = price
+                    existing.stock += stock
+                    if uploaded_or_matched:
+                        existing.image_url = uploaded_or_matched
+                    existing.is_archived = False
+                    existing.status_tag = self._get_auto_tag(existing.stock)
+                    session.add(existing)
+                else:
+                    new_item = Product(
+                        name=name,
+                        description=desc,
+                        price=price,
+                        stock=stock,
+                        image_url=uploaded_or_matched,
+                        is_archived=False,
+                        status_tag=tag,
+                        is_gallery_only=True
+                    )
+                    session.add(new_item)
 
             if self.add_mode == "product":
                 self._create_notification(session, "all", "New Item Alert! 🎉", f"A new fruit '{name}' is now available for ₱{price:.2f}!")
@@ -1536,16 +1618,19 @@ class AppState(rx.State):
         yield
         yield rx.toast.warning(f"Deleted '{self.delete_target_name}'.")
 
-    async def set_stock_tag(self, product_id: int, new_tag: str):
+    async def set_stock_tag(self, product_id: int, new_tag: str = ""):
+        # Manual override is ignored — tag is always derived from stock quantity
+        auto_tag = "Normal"
         async with rx.asession() as session:
             product = await session.get(Product, product_id)
             if product:
-                product.status_tag = new_tag
+                product.status_tag = self._get_auto_tag(product.stock)
+                auto_tag = product.status_tag
                 session.add(product)
                 await session.commit()
         await self._load_data_internal()
         yield
-        yield rx.toast.info(f"Stock status set to {new_tag}.")
+        yield rx.toast.info(f"Stock tag auto-updated to {auto_tag}.")
 
     # ================= SHOPPING CART =================
     async def add_to_cart(self, product_id: int):
